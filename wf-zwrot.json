@@ -1,0 +1,424 @@
+[
+ {
+  "id": "demoZwrot1",
+  "name": "Anulowanie lub zwrot: korekta faktury",
+  "active": false,
+  "nodes": [
+   {
+    "id": "Co 5 minut",
+    "name": "Co 5 minut",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.2,
+    "position": [
+     0,
+     -100
+    ],
+    "parameters": {
+     "rule": {
+      "interval": [
+       {
+        "field": "minutes",
+        "minutesInterval": 5
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Uruchom recznie",
+    "name": "Uruchom recznie",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     100
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "zwroty",
+     "responseMode": "onReceived"
+    },
+    "webhookId": "zwroty-demo"
+   },
+   {
+    "id": "Anulowane i zwrocone",
+    "name": "Anulowane i zwrocone",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/orders",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "status",
+        "value": "cancelled,refunded"
+       },
+       {
+        "name": "per_page",
+        "value": "50"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Plan",
+    "name": "Plan",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "jsCode": "// Anulowane i zwrócone zamówienia, które mają fakturę, a nie mają jeszcze korekty. Niczego nie wysyła.\nreturn $input.all().map(i => i.json).filter(o => o.id).map(o => ({ o, meta: Object.fromEntries(o.meta_data.map(m => [m.key, m.value])) }))\n  .filter(({ meta }) => meta._faktura_id && !meta._korekta_nr)\n  .map(({ o, meta }) => {\n    const poz = o.line_items.map(l => ({ name: l.name, quantity: l.quantity, brutto: Number(l.total) + Number(l.total_tax) }));\n    if (Number(o.shipping_total) > 0) poz.push({ name: 'Dostawa', quantity: 1, brutto: Number(o.shipping_total) + Number(o.shipping_tax) });\n    // Korekta do zera: każda pozycja ma stan „przed” (jak na fakturze) i „po” (zero). Stawka 23% jak w przepływie zamówień.\n    const positions = poz.map(q => ({ name: q.name, quantity: -q.quantity, total_price_gross: -q.brutto, tax: 23, kind: 'correction',\n      correction_before_attributes: { name: q.name, quantity: q.quantity, total_price_gross: q.brutto, tax: 23, kind: 'correction_before' },\n      correction_after_attributes: { name: q.name, quantity: 0, total_price_gross: 0, tax: 23, kind: 'correction_after' } }));\n    return { json: { id: o.id, email: o.billing.email, faktura_nr: meta._faktura_nr, alarm: !!meta._alarm_korekta,\n      korekta: { invoice: { kind: 'correction', correction_reason: o.status === 'refunded' ? 'Zwrot towaru' : 'Anulowanie zamówienia',\n        invoice_id: meta._faktura_id, from_invoice_id: meta._faktura_id, positions } } } };\n  });"
+    }
+   },
+   {
+    "id": "Wystaw korekte",
+    "name": "Wystaw korekte",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "method": "POST",
+     "url": "http://uslugi/invoices.json",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "Bearer demo-token"
+       }
+      ]
+     },
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify($json.korekta) }}"
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "Korekta wystawiona?",
+    "name": "Korekta wystawiona?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     880,
+     0
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ !!$json.id && !!$json.number }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Zapisz korekte w zamowieniu",
+    "name": "Zapisz korekte w zamowieniu",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1100,
+     -100
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $('Plan').item.json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_korekta_nr', value: $json.number }, { key: '_korekta_url', value: 'http://localhost:8090/invoice/' + $json.token }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Tresc e-maila",
+    "name": "Tresc e-maila",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1320,
+     -100
+    ],
+    "parameters": {
+     "mode": "runOnceForEachItem",
+     "jsCode": "const p = $('Plan').item.json, meta = Object.fromEntries($json.meta_data.map(m => [m.key, m.value]));\nreturn { json: { doKogo: p.email, temat: `Zamówienie ${p.id}: korekta faktury`,\n  tresc: `Dzień dobry,\\n\\ndo zamówienia ${p.id} wystawiliśmy fakturę korygującą ${meta._korekta_nr} do faktury ${p.faktura_nr}.\\n\\nKorekta: ${meta._korekta_url}\\n\\nPozdrawiamy` } };"
+    }
+   },
+   {
+    "id": "E-mail do klienta",
+    "name": "E-mail do klienta",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     1540,
+     -100
+    ],
+    "parameters": {
+     "fromEmail": "sklep@example.test",
+     "toEmail": "={{ $json.doKogo }}",
+     "subject": "={{ $json.temat }}",
+     "emailFormat": "text",
+     "text": "={{ $json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   },
+   {
+    "id": "Opis bledu",
+    "name": "Opis bledu",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1100,
+     150
+    ],
+    "parameters": {
+     "mode": "runOnceForEachItem",
+     "jsCode": "const p = $('Plan').item.json, e = $json.error ?? $json;\nconst opis = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e)).toString().slice(0, 300);\nreturn { json: { id: p.id, alarm: p.alarm,\n  tresc: `Do anulowanego zamówienia ${p.id} nie udało się wystawić korekty faktury ${p.faktura_nr}.\\n\\nPowód: ${opis}\\n\\nAutomat spróbuje ponownie przy następnym przebiegu. Ten alarm przychodzi raz na zamówienie.` } };"
+    }
+   },
+   {
+    "id": "Alarm juz wyslany?",
+    "name": "Alarm juz wyslany?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     1320,
+     150
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.alarm }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Oznacz zamowienie",
+    "name": "Oznacz zamowienie",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1540,
+     250
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_alarm_korekta', value: '1' }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Alarm",
+    "name": "Alarm",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     1760,
+     250
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "=Zamówienie {{ $('Opis bledu').item.json.id }}: korekta faktury wymaga pomocy",
+     "emailFormat": "text",
+     "text": "={{ $('Opis bledu').item.json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Co 5 minut": {
+    "main": [
+     [
+      {
+       "node": "Anulowane i zwrocone",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Uruchom recznie": {
+    "main": [
+     [
+      {
+       "node": "Anulowane i zwrocone",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Anulowane i zwrocone": {
+    "main": [
+     [
+      {
+       "node": "Plan",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Plan": {
+    "main": [
+     [
+      {
+       "node": "Wystaw korekte",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Wystaw korekte": {
+    "main": [
+     [
+      {
+       "node": "Korekta wystawiona?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Korekta wystawiona?": {
+    "main": [
+     [
+      {
+       "node": "Zapisz korekte w zamowieniu",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Opis bledu",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zapisz korekte w zamowieniu": {
+    "main": [
+     [
+      {
+       "node": "Tresc e-maila",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Tresc e-maila": {
+    "main": [
+     [
+      {
+       "node": "E-mail do klienta",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Opis bledu": {
+    "main": [
+     [
+      {
+       "node": "Alarm juz wyslany?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Alarm juz wyslany?": {
+    "main": [
+     [],
+     [
+      {
+       "node": "Oznacz zamowienie",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Oznacz zamowienie": {
+    "main": [
+     [
+      {
+       "node": "Alarm",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "executionOrder": "v1",
+   "errorWorkflow": "demoStraz1"
+  }
+ }
+]

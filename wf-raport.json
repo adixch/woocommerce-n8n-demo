@@ -1,0 +1,260 @@
+[
+ {
+  "id": "demoRaport1",
+  "name": "Dzienny raport dla wlasciciela",
+  "active": false,
+  "nodes": [
+   {
+    "id": "Codziennie o 18",
+    "name": "Codziennie o 18",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.2,
+    "position": [
+     0,
+     -100
+    ],
+    "parameters": {
+     "rule": {
+      "interval": [
+       {
+        "field": "days",
+        "triggerAtHour": 18
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Uruchom recznie",
+    "name": "Uruchom recznie",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     100
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "raport",
+     "responseMode": "lastNode"
+    },
+    "webhookId": "raport-demo"
+   },
+   {
+    "id": "Zamowienia z dnia",
+    "name": "Zamowienia z dnia",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/orders",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "after",
+        "value": "={{ $now.startOf('day').toISO() }}"
+       },
+       {
+        "name": "per_page",
+        "value": "100"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    },
+    "alwaysOutputData": true,
+    "executeOnce": true
+   },
+   {
+    "id": "W realizacji",
+    "name": "W realizacji",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/orders",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "status",
+        "value": "processing"
+       },
+       {
+        "name": "per_page",
+        "value": "100"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    },
+    "alwaysOutputData": true,
+    "executeOnce": true
+   },
+   {
+    "id": "Produkty",
+    "name": "Produkty",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/products",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "per_page",
+        "value": "100"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    },
+    "alwaysOutputData": true,
+    "executeOnce": true
+   },
+   {
+    "id": "Raport",
+    "name": "Raport",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     880,
+     0
+    ],
+    "parameters": {
+     "jsCode": "// Składa dzienny raport dla właściciela z trzech odczytów ze sklepu. Niczego nie zmienia.\nconst zl = (n) => n.toFixed(2).replace('.', ',') + ' zł';\nconst dzis = $('Zamowienia z dnia').all().map(i => i.json).filter(o => o.id && !['cancelled', 'failed', 'refunded'].includes(o.status));\nconst suma = dzis.reduce((s, o) => s + Number(o.total), 0);\nconst czekaja = $('W realizacji').all().map(i => i.json).filter(o => o.id && o.meta_data.some(m => m.key === '_alarm'));\nconst niskie = $input.all().map(i => i.json).filter(p => p.id && p.manage_stock && p.stock_quantity < 5)\n  .sort((a, b) => a.stock_quantity - b.stock_quantity);\nconst ile = (n) => n + (n === 1 ? ' zamówienie' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? ' zamówienia' : ' zamówień');\nconst lista = (t, puste) => t.length ? t.join('\\n') : puste;\nreturn [{ json: {\n  temat: `Raport dnia: ${ile(dzis.length)}, ${zl(suma)}`,\n  tresc: `Dzisiaj: ${ile(dzis.length)}, razem ${zl(suma)}\\n\\n` +\n    `Czekają na Twoją reakcję (automat nie dał rady):\\n` +\n    lista(czekaja.map(o => `- zamówienie ${o.id}, ${o.billing.first_name} ${o.billing.last_name}, ${zl(Number(o.total))}`), '- brak') +\n    `\\n\\nKończy się towar (mniej niż 5 sztuk):\\n` +\n    lista(niskie.map(p => `- ${p.sku} ${p.name}: ${p.stock_quantity} szt.`), '- brak'),\n} }];"
+    }
+   },
+   {
+    "id": "E-mail do wlasciciela",
+    "name": "E-mail do wlasciciela",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     1100,
+     0
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "={{ $json.temat }}",
+     "emailFormat": "text",
+     "text": "={{ $json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Codziennie o 18": {
+    "main": [
+     [
+      {
+       "node": "Zamowienia z dnia",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Uruchom recznie": {
+    "main": [
+     [
+      {
+       "node": "Zamowienia z dnia",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zamowienia z dnia": {
+    "main": [
+     [
+      {
+       "node": "W realizacji",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "W realizacji": {
+    "main": [
+     [
+      {
+       "node": "Produkty",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Produkty": {
+    "main": [
+     [
+      {
+       "node": "Raport",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Raport": {
+    "main": [
+     [
+      {
+       "node": "E-mail do wlasciciela",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "executionOrder": "v1",
+   "errorWorkflow": "demoStraz1"
+  }
+ }
+]

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Przykładowy plik hurtowni (dane zmyślone na potrzeby pokazu) -->
+<oferta wygenerowano="2026-12-10T02:00:00">
+  <produkt><sku>KUB-001</sku><nazwa>Kubek ceramiczny</nazwa><stan>14</stan><cena_detaliczna>52.00</cena_detaliczna></produkt>
+  <produkt><sku>TAL-002</sku><nazwa>Talerz deserowy</nazwa><stan>0</stan><cena_detaliczna>39.00</cena_detaliczna></produkt>
+  <produkt><sku>MIS-003</sku><nazwa>Miska do zupy</nazwa><stan>25</stan><cena_detaliczna>45.00</cena_detaliczna></produkt>
+  <produkt><sku>DZB-004</sku><nazwa>Dzbanek 1 l</nazwa><stan>6</stan><cena_detaliczna>129.00</cena_detaliczna></produkt>
+  <produkt><sku>FIL-005</sku><nazwa>Filiżanka ze spodkiem</nazwa><stan>40</stan><cena_detaliczna>59.00</cena_detaliczna></produkt>
+  <produkt><sku>WAZ-900</sku><nazwa>Wazon wysoki</nazwa><stan>3</stan><cena_detaliczna>189.00</cena_detaliczna></produkt>
+</oferta>

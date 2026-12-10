@@ -1,0 +1,355 @@
+[
+ {
+  "id": "demoHurtownia1",
+  "name": "Stany i ceny z hurtowni",
+  "active": false,
+  "nodes": [
+   {
+    "id": "Co godzine",
+    "name": "Co godzine",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.2,
+    "position": [
+     0,
+     -100
+    ],
+    "parameters": {
+     "rule": {
+      "interval": [
+       {
+        "field": "hours"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Uruchom recznie",
+    "name": "Uruchom recznie",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     100
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "hurtownia",
+     "responseMode": "lastNode"
+    },
+    "webhookId": "hurtownia-demo"
+   },
+   {
+    "id": "Plik hurtowni",
+    "name": "Plik hurtowni",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "url": "http://hurtownia/stany.xml",
+     "options": {
+      "response": {
+       "response": {
+        "responseFormat": "text"
+       }
+      }
+     }
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "Produkty sklepu",
+    "name": "Produkty sklepu",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/products",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "per_page",
+        "value": "100"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Porownanie",
+    "name": "Porownanie",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "jsCode": "// Porównuje plik hurtowni ze sklepem. Niczego nie zapisuje, tylko przygotowuje listę zmian.\nconst xml = String($('Plik hurtowni').first().json.data ?? '');\nconst pole = (b, n) => (b.match(new RegExp('<' + n + '>([^<]*)</' + n + '>')) || [])[1]?.trim();\nconst plik = new Map();\nfor (const m of xml.matchAll(/<produkt>([\\s\\S]*?)<\\/produkt>/g)) {\n  const sku = pole(m[1], 'sku'), stan = Number(pole(m[1], 'stan')), cena = Number(pole(m[1], 'cena_detaliczna'));\n  if (sku && Number.isInteger(stan) && stan >= 0 && cena > 0) plik.set(sku, { stan, cena, nazwa: pole(m[1], 'nazwa') });\n}\nconst sklep = $input.all().map(i => i.json).filter(p => p.id && p.sku);\nconst wspolne = sklep.filter(p => plik.has(p.sku));\n// Bezpiecznik: pusty albo urwany plik nie może wyzerować sklepu.\nif (!plik.size || wspolne.length < sklep.length / 2) {\n  return [{ json: { ok: false, powod: `Plik hurtowni wygląda na niepełny: ${plik.size} poprawnych pozycji, pasuje ${wspolne.length} z ${sklep.length} produktów sklepu. Niczego nie zmieniono.`, zmiany: [], update: [] } }];\n}\nconst zmiany = [];\nfor (const p of wspolne) {\n  const h = plik.get(p.sku), cena = Number(p.regular_price);\n  if (p.stock_quantity !== h.stan || cena !== h.cena)\n    zmiany.push({ id: p.id, sku: p.sku, nazwa: p.name, stan: [p.stock_quantity, h.stan], cena: [cena, h.cena] });\n}\nconst skuSklepu = new Set(sklep.map(p => p.sku));\nconst brak = sklep.filter(p => !plik.has(p.sku)).map(p => `${p.sku} ${p.name}`);\nconst nowe = [...plik].filter(([s]) => !skuSklepu.has(s)).map(([s, h]) => `${s} ${h.nazwa}`);\nconst raport = `Zmienione produkty: ${zmiany.length}\n\n` +\n  zmiany.map(z => `${z.sku} ${z.nazwa}: stan ${z.stan[0]} -> ${z.stan[1]}, cena ${z.cena[0]} -> ${z.cena[1]} zł`).join('\\n') +\n  `\n\nW sklepie, ale nie w pliku hurtowni (bez zmian): ${brak.join(', ') || 'brak'}\nW hurtowni, ale nie w sklepie: ${nowe.join(', ') || 'brak'}`;\nreturn [{ json: {\n  ok: true, zmiany, raport,\n  update: zmiany.map(z => ({ id: z.id, manage_stock: true, stock_quantity: z.stan[1], regular_price: z.cena[1].toFixed(2) })),\n  brak_w_pliku: brak, nowe_w_hurtowni: nowe,\n} }];"
+    }
+   },
+   {
+    "id": "Plik wiarygodny?",
+    "name": "Plik wiarygodny?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     880,
+     0
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.ok }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Sa zmiany?",
+    "name": "Sa zmiany?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     1100,
+     -100
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.update.length > 0 }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Zapisz w sklepie",
+    "name": "Zapisz w sklepie",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1320,
+     -200
+    ],
+    "parameters": {
+     "method": "POST",
+     "url": "http://wordpress/wp-json/wc/v3/products/batch",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ update: $json.update }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Raport",
+    "name": "Raport",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     1540,
+     -200
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "=Hurtownia: zaktualizowano {{ $('Porownanie').first().json.zmiany.length }} produktów",
+     "emailFormat": "text",
+     "text": "={{ $('Porownanie').first().json.raport }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   },
+   {
+    "id": "Bez zmian",
+    "name": "Bez zmian",
+    "type": "n8n-nodes-base.set",
+    "typeVersion": 3.4,
+    "position": [
+     1320,
+     0
+    ],
+    "parameters": {
+     "assignments": {
+      "assignments": [
+       {
+        "id": "a",
+        "name": "wynik",
+        "type": "string",
+        "value": "Sklep zgodny z plikiem hurtowni, nic do zmiany."
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Alarm",
+    "name": "Alarm",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     1100,
+     100
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "Hurtownia: plik niepełny, sklep bez zmian",
+     "emailFormat": "text",
+     "text": "={{ $('Porownanie').first().json.powod }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Co godzine": {
+    "main": [
+     [
+      {
+       "node": "Plik hurtowni",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Uruchom recznie": {
+    "main": [
+     [
+      {
+       "node": "Plik hurtowni",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Plik hurtowni": {
+    "main": [
+     [
+      {
+       "node": "Produkty sklepu",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Produkty sklepu": {
+    "main": [
+     [
+      {
+       "node": "Porownanie",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Porownanie": {
+    "main": [
+     [
+      {
+       "node": "Plik wiarygodny?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Plik wiarygodny?": {
+    "main": [
+     [
+      {
+       "node": "Sa zmiany?",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Alarm",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Sa zmiany?": {
+    "main": [
+     [
+      {
+       "node": "Zapisz w sklepie",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Bez zmian",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zapisz w sklepie": {
+    "main": [
+     [
+      {
+       "node": "Raport",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "executionOrder": "v1",
+   "errorWorkflow": "demoStraz1"
+  }
+ }
+]

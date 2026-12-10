@@ -1,0 +1,391 @@
+[
+ {
+  "id": "demoKsef1",
+  "name": "KSeF: numer faktury w zamowieniu",
+  "active": false,
+  "nodes": [
+   {
+    "id": "k1",
+    "name": "Co 2 minuty",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.2,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "rule": {
+      "interval": [
+       {
+        "field": "minutes",
+        "minutesInterval": 2
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "k2",
+    "name": "Uruchom recznie",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     200
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "ksef",
+     "responseMode": "onReceived"
+    },
+    "webhookId": "demo-ksef-webhook"
+   },
+   {
+    "id": "k3",
+    "name": "Zamowienia",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     100
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/orders",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "status",
+        "value": "any"
+       },
+       {
+        "name": "per_page",
+        "value": "50"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "k4",
+    "name": "Plan",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     440,
+     100
+    ],
+    "parameters": {
+     "jsCode": "// Zamówienia, które mają fakturę, a nie mają jeszcze numeru KSeF. Niczego nie zmienia.\n// shortcut: tylko 50 najnowszych zamówień i tylko faktura sprzedaży (bez korekt); przy większym ruchu dodać stronicowanie i _korekta_id.\n// shortcut: odpytywanie co 2 minuty; z prawdziwą Fakturownią lepiej użyć jej webhooka, który odpala się po nadaniu numeru KSeF.\nreturn $input.all().map(i => i.json).filter(o => o.id).map(o => ({ o, meta: Object.fromEntries(o.meta_data.map(m => [m.key, m.value])) }))\n  .filter(({ meta }) => meta._faktura_id && !meta._ksef_nr)\n  .map(({ o, meta }) => ({ json: { id: o.id, faktura_id: meta._faktura_id, faktura_nr: meta._faktura_nr, alarm: !!meta._alarm_ksef } }));"
+    }
+   },
+   {
+    "id": "k5",
+    "name": "Status faktury",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     660,
+     100
+    ],
+    "parameters": {
+     "method": "GET",
+     "url": "=http://uslugi/invoices/{{ $json.faktura_id }}.json",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "Bearer demo-token"
+       }
+      ]
+     }
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "k6",
+    "name": "Ma numer KSeF?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     880,
+     100
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ ($json.gov_status || '').replace(/^demo_/, '') === 'ok' && !!$json.gov_id }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "k7",
+    "name": "Zapisz numer KSeF",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1100,
+     0
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $('Plan').item.json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_ksef_nr', value: $json.gov_id }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "k8",
+    "name": "Jeszcze w wysylce?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     1100,
+     200
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.id !== undefined && /^$|^(demo_)?(processing|offline|not_applicable)$/.test($json.gov_status ?? '') }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "k9",
+    "name": "Opis bledu",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1320,
+     300
+    ],
+    "parameters": {
+     "mode": "runOnceForEachItem",
+     "jsCode": "const p = $('Plan').item.json, e = $json.error ?? $json;\nconst opis = $json.gov_status ? `status ${$json.gov_status}` + ($json.gov_error_messages ? ': ' + [].concat($json.gov_error_messages).join('; ') : '')\n  : (typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e)).toString().slice(0, 300));\nreturn { json: { id: p.id, alarm: p.alarm,\n  tresc: `Faktura ${p.faktura_nr} do zamówienia ${p.id} nie dostała numeru KSeF.\\n\\nPowód: ${opis}\\n\\nAutomat sprawdzi ponownie przy następnym przebiegu i zapisze numer, gdy faktura przejdzie. Ten alarm przychodzi raz na zamówienie.` } };"
+    }
+   },
+   {
+    "id": "k10",
+    "name": "Alarm juz wyslany?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     1540,
+     300
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.alarm }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "k11",
+    "name": "Oznacz zamowienie",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1760,
+     300
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_alarm_ksef', value: '1' }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "k12",
+    "name": "Alarm",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     1980,
+     300
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "=Zamówienie {{ $('Opis bledu').item.json.id }}: faktura bez numeru KSeF",
+     "emailFormat": "text",
+     "text": "={{ $('Opis bledu').item.json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Co 2 minuty": {
+    "main": [
+     [
+      {
+       "node": "Zamowienia",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Uruchom recznie": {
+    "main": [
+     [
+      {
+       "node": "Zamowienia",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zamowienia": {
+    "main": [
+     [
+      {
+       "node": "Plan",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Plan": {
+    "main": [
+     [
+      {
+       "node": "Status faktury",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Status faktury": {
+    "main": [
+     [
+      {
+       "node": "Ma numer KSeF?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Ma numer KSeF?": {
+    "main": [
+     [
+      {
+       "node": "Zapisz numer KSeF",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Jeszcze w wysylce?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Jeszcze w wysylce?": {
+    "main": [
+     [],
+     [
+      {
+       "node": "Opis bledu",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Opis bledu": {
+    "main": [
+     [
+      {
+       "node": "Alarm juz wyslany?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Alarm juz wyslany?": {
+    "main": [
+     [],
+     [
+      {
+       "node": "Oznacz zamowienie",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Oznacz zamowienie": {
+    "main": [
+     [
+      {
+       "node": "Alarm",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "executionOrder": "v1",
+   "errorWorkflow": "demoStraz1"
+  }
+ }
+]

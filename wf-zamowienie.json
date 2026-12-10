@@ -1,0 +1,607 @@
+[
+ {
+  "id": "demoZamowienie1",
+  "name": "Zamowienie: faktura i przesylka",
+  "active": false,
+  "nodes": [
+   {
+    "id": "Co 2 minuty",
+    "name": "Co 2 minuty",
+    "type": "n8n-nodes-base.scheduleTrigger",
+    "typeVersion": 1.2,
+    "position": [
+     0,
+     -100
+    ],
+    "parameters": {
+     "rule": {
+      "interval": [
+       {
+        "field": "minutes",
+        "minutesInterval": 2
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Uruchom recznie",
+    "name": "Uruchom recznie",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     100
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "zamowienia",
+     "responseMode": "onReceived"
+    },
+    "webhookId": "zamowienia-demo"
+   },
+   {
+    "id": "Zamowienia w realizacji",
+    "name": "Zamowienia w realizacji",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "url": "http://wordpress/wp-json/wc/v3/orders",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendQuery": true,
+     "queryParameters": {
+      "parameters": [
+       {
+        "name": "status",
+        "value": "processing"
+       },
+       {
+        "name": "per_page",
+        "value": "20"
+       }
+      ]
+     }
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Plan",
+    "name": "Plan",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "jsCode": "// Dla każdego zamówienia w realizacji przygotowuje dane faktury i przesyłki.\n// Niczego nie wysyła: decyduje tylko, co zostało do zrobienia (faktura mogła powstać w poprzednim przebiegu).\nconst dzis = new Date().toISOString().slice(0, 10);\nconst za7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);\nreturn $input.all().map(i => i.json).filter(o => o.id).map(o => {\n  const meta = Object.fromEntries(o.meta_data.map(m => [m.key, m.value]));\n  const b = o.billing, nazwa = b.company || `${b.first_name} ${b.last_name}`.trim();\n  // shortcut: stała stawka VAT 23%, bo sklep pokazowy nie ma włączonych podatków; u klienta stawka przychodzi z pozycji zamówienia\n  const positions = o.line_items.map(l => ({ name: l.name, tax: 23, total_price_gross: Number(l.total) + Number(l.total_tax), quantity: l.quantity }));\n  if (Number(o.shipping_total) > 0) positions.push({ name: 'Dostawa', tax: 23, total_price_gross: Number(o.shipping_total) + Number(o.shipping_tax), quantity: 1 });\n  const paczkomat = meta._paczkomat;\n  return { json: {\n    id: o.id, ma_fakture: !!meta._faktura_nr, alarm: !!meta._alarm,\n    faktura: { invoice: { kind: 'vat', oid: 'zamowienie' + o.id, oid_unique: 'yes', sell_date: dzis, issue_date: dzis, payment_to: za7,\n      buyer_name: nazwa, buyer_email: b.email, positions } },\n    przesylka: { reference: 'zamowienie' + o.id, parcels: { template: 'small' },\n      receiver: { first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone,\n        address: { street: b.address_1, city: b.city, post_code: b.postcode, country_code: 'PL' } },\n      service: paczkomat ? 'inpost_locker_standard' : 'inpost_courier_standard',\n      custom_attributes: paczkomat ? { target_point: paczkomat } : {} },\n  } };\n});"
+    }
+   },
+   {
+    "id": "Ma fakture?",
+    "name": "Ma fakture?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     660,
+     0
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.ma_fakture }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Wystaw fakture",
+    "name": "Wystaw fakture",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     880,
+     100
+    ],
+    "parameters": {
+     "method": "POST",
+     "url": "http://uslugi/invoices.json",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "Bearer demo-token"
+       }
+      ]
+     },
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify($json.faktura) }}"
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "Faktura wystawiona?",
+    "name": "Faktura wystawiona?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     1100,
+     100
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ !!$json.id && !!$json.number }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Zapisz fakture w zamowieniu",
+    "name": "Zapisz fakture w zamowieniu",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1320,
+     0
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $('Plan').item.json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_faktura_nr', value: $json.number }, { key: '_faktura_id', value: String($json.id) }, { key: '_faktura_url', value: 'http://localhost:8090/invoice/' + $json.token }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Nadaj przesylke",
+    "name": "Nadaj przesylke",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1540,
+     -100
+    ],
+    "parameters": {
+     "method": "POST",
+     "url": "http://uslugi/v1/organizations/1/shipments",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "Bearer demo-token"
+       }
+      ]
+     },
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify($('Plan').item.json.przesylka) }}"
+    },
+    "onError": "continueRegularOutput"
+   },
+   {
+    "id": "Przesylka przyjeta?",
+    "name": "Przesylka przyjeta?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     1760,
+     -100
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ !!$json.id && !$json.error }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Numer przesylki",
+    "name": "Numer przesylki",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     1980,
+     -200
+    ],
+    "parameters": {
+     "url": "=http://uslugi/v1/shipments/{{ $json.id }}",
+     "sendHeaders": true,
+     "headerParameters": {
+      "parameters": [
+       {
+        "name": "Authorization",
+        "value": "Bearer demo-token"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Zamknij zamowienie",
+    "name": "Zamknij zamowienie",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     2200,
+     -200
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $('Plan').item.json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ status: 'completed', meta_data: [{ key: '_przesylka_nr', value: $json.tracking_number }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Tresc e-maila",
+    "name": "Tresc e-maila",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     2420,
+     -200
+    ],
+    "parameters": {
+     "mode": "runOnceForEachItem",
+     "jsCode": "const o = $json, meta = Object.fromEntries(o.meta_data.map(m => [m.key, m.value]));\nreturn { json: {\n  doKogo: o.billing.email,\n  temat: `Zamówienie ${o.id}: faktura i numer przesyłki`,\n  tresc: `Dzień dobry,\\n\\nzamówienie ${o.id} zostało nadane.\\n\\nNumer przesyłki: ${meta._przesylka_nr}\\nFaktura ${meta._faktura_nr}: ${meta._faktura_url}\\n\\nDziękujemy za zakupy.`,\n} };"
+    }
+   },
+   {
+    "id": "E-mail do klienta",
+    "name": "E-mail do klienta",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     2640,
+     -200
+    ],
+    "parameters": {
+     "fromEmail": "sklep@example.test",
+     "toEmail": "={{ $json.doKogo }}",
+     "subject": "={{ $json.temat }}",
+     "emailFormat": "text",
+     "text": "={{ $json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   },
+   {
+    "id": "Opis bledu",
+    "name": "Opis bledu",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     1980,
+     200
+    ],
+    "parameters": {
+     "mode": "runOnceForEachItem",
+     "jsCode": "const p = $('Plan').item.json, e = $json.error ?? $json;\nconst opis = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e)).toString().slice(0, 300);\nreturn { json: { id: p.id, alarm: p.alarm,\n  tresc: `Zamówienie ${p.id} nie zostało obsłużone automatycznie.\\n\\nPowód: ${opis}\\n\\nAutomat spróbuje ponownie przy następnym przebiegu. Ten alarm przychodzi raz na zamówienie.` } };"
+    }
+   },
+   {
+    "id": "Alarm juz wyslany?",
+    "name": "Alarm juz wyslany?",
+    "type": "n8n-nodes-base.if",
+    "typeVersion": 1,
+    "position": [
+     2200,
+     200
+    ],
+    "parameters": {
+     "conditions": {
+      "boolean": [
+       {
+        "value1": "={{ $json.alarm }}",
+        "value2": true
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "Oznacz zamowienie",
+    "name": "Oznacz zamowienie",
+    "type": "n8n-nodes-base.httpRequest",
+    "typeVersion": 4.2,
+    "position": [
+     2420,
+     300
+    ],
+    "parameters": {
+     "method": "PUT",
+     "url": "=http://wordpress/wp-json/wc/v3/orders/{{ $json.id }}",
+     "authentication": "genericCredentialType",
+     "genericAuthType": "httpBasicAuth",
+     "sendBody": true,
+     "specifyBody": "json",
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_alarm', value: '1' }] }) }}"
+    },
+    "credentials": {
+     "httpBasicAuth": {
+      "id": "woodemo1",
+      "name": "Sklep demo (haslo aplikacji)"
+     }
+    }
+   },
+   {
+    "id": "Alarm",
+    "name": "Alarm",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     2640,
+     300
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "=Zamówienie {{ $('Opis bledu').item.json.id }}: automat potrzebuje pomocy",
+     "emailFormat": "text",
+     "text": "={{ $('Opis bledu').item.json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Co 2 minuty": {
+    "main": [
+     [
+      {
+       "node": "Zamowienia w realizacji",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Uruchom recznie": {
+    "main": [
+     [
+      {
+       "node": "Zamowienia w realizacji",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zamowienia w realizacji": {
+    "main": [
+     [
+      {
+       "node": "Plan",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Plan": {
+    "main": [
+     [
+      {
+       "node": "Ma fakture?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Ma fakture?": {
+    "main": [
+     [
+      {
+       "node": "Nadaj przesylke",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Wystaw fakture",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Wystaw fakture": {
+    "main": [
+     [
+      {
+       "node": "Faktura wystawiona?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Faktura wystawiona?": {
+    "main": [
+     [
+      {
+       "node": "Zapisz fakture w zamowieniu",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Opis bledu",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zapisz fakture w zamowieniu": {
+    "main": [
+     [
+      {
+       "node": "Nadaj przesylke",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Nadaj przesylke": {
+    "main": [
+     [
+      {
+       "node": "Przesylka przyjeta?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Przesylka przyjeta?": {
+    "main": [
+     [
+      {
+       "node": "Numer przesylki",
+       "type": "main",
+       "index": 0
+      }
+     ],
+     [
+      {
+       "node": "Opis bledu",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Numer przesylki": {
+    "main": [
+     [
+      {
+       "node": "Zamknij zamowienie",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Zamknij zamowienie": {
+    "main": [
+     [
+      {
+       "node": "Tresc e-maila",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Tresc e-maila": {
+    "main": [
+     [
+      {
+       "node": "E-mail do klienta",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Opis bledu": {
+    "main": [
+     [
+      {
+       "node": "Alarm juz wyslany?",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Alarm juz wyslany?": {
+    "main": [
+     [],
+     [
+      {
+       "node": "Oznacz zamowienie",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Oznacz zamowienie": {
+    "main": [
+     [
+      {
+       "node": "Alarm",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  },
+  "settings": {
+   "executionOrder": "v1",
+   "errorWorkflow": "demoStraz1"
+  }
+ }
+]

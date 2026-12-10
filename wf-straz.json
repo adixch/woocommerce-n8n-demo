@@ -1,0 +1,86 @@
+[
+ {
+  "id": "demoStraz1",
+  "name": "Straz: nieobsluzone bledy automatow",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1"
+  },
+  "nodes": [
+   {
+    "id": "Blad w innym przeplywie",
+    "name": "Blad w innym przeplywie",
+    "type": "n8n-nodes-base.errorTrigger",
+    "typeVersion": 1,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {}
+   },
+   {
+    "id": "Tresc alarmu",
+    "name": "Tresc alarmu",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "jsCode": "// Składa alarm z danych, które n8n przekazuje przy nieobsłużonym błędzie dowolnego przepływu.\nconst e = $json.execution ?? {}, w = $json.workflow ?? {};\nconst opis = (e.error?.message ?? $json.trigger?.error?.message ?? 'brak opisu').toString().slice(0, 500);\nreturn [{ json: { temat: `Automat „${w.name}” zatrzymał się na błędzie`,\n  tresc: `Przepływ: ${w.name}\\nKrok: ${e.lastNodeExecuted ?? 'nieznany'}\\nBłąd: ${opis}\\n\\nSzczegóły wykonania: ${e.url ?? 'brak adresu'}\\n\\nTo błąd, którego automat sam nie przewidział. Pozostałe przepływy działają dalej.` } }];"
+    }
+   },
+   {
+    "id": "E-mail do wlasciciela",
+    "name": "E-mail do wlasciciela",
+    "type": "n8n-nodes-base.emailSend",
+    "typeVersion": 2.1,
+    "position": [
+     440,
+     0
+    ],
+    "parameters": {
+     "fromEmail": "automat@example.test",
+     "toEmail": "wlasciciel@example.test",
+     "subject": "={{ $json.temat }}",
+     "emailFormat": "text",
+     "text": "={{ $json.tresc }}",
+     "options": {
+      "appendAttribution": false
+     }
+    },
+    "credentials": {
+     "smtp": {
+      "id": "mailpit1",
+      "name": "Skrzynka testowa (Mailpit)"
+     }
+    }
+   }
+  ],
+  "connections": {
+   "Blad w innym przeplywie": {
+    "main": [
+     [
+      {
+       "node": "Tresc alarmu",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   },
+   "Tresc alarmu": {
+    "main": [
+     [
+      {
+       "node": "E-mail do wlasciciela",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ }
+]

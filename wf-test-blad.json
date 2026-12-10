@@ -1,0 +1,55 @@
+[
+ {
+  "id": "demoTestBlad1",
+  "name": "Test strazy (celowy blad)",
+  "active": false,
+  "settings": {
+   "executionOrder": "v1",
+   "errorWorkflow": "demoStraz1"
+  },
+  "nodes": [
+   {
+    "id": "Wywolaj blad",
+    "name": "Wywolaj blad",
+    "type": "n8n-nodes-base.webhook",
+    "typeVersion": 2,
+    "position": [
+     0,
+     0
+    ],
+    "parameters": {
+     "httpMethod": "POST",
+     "path": "test-blad",
+     "responseMode": "onReceived"
+    },
+    "webhookId": "test-blad-demo"
+   },
+   {
+    "id": "Celowy blad",
+    "name": "Celowy blad",
+    "type": "n8n-nodes-base.code",
+    "typeVersion": 2,
+    "position": [
+     220,
+     0
+    ],
+    "parameters": {
+     "jsCode": "throw new Error('Celowy błąd do testu straży');"
+    }
+   }
+  ],
+  "connections": {
+   "Wywolaj blad": {
+    "main": [
+     [
+      {
+       "node": "Celowy blad",
+       "type": "main",
+       "index": 0
+      }
+     ]
+    ]
+   }
+  }
+ }
+]

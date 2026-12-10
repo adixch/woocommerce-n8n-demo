@@ -1,0 +1,7 @@
+# Drugi, czysty egzemplarz demo do sprawdzenia przygotuj.py (inne porty, własne wolumeny):
+#   docker compose -p democzysty -f docker-compose.yml -f docker-compose.czysty.yml up -d
+services:
+  wordpress: { ports: !override ["127.0.0.1:18088:80"] }
+  n8n: { ports: !override ["127.0.0.1:15678:5678"] }
+  uslugi: { ports: !override ["127.0.0.1:18090:80"] }
+  mailpit: { ports: !override ["127.0.0.1:18025:8025"] }

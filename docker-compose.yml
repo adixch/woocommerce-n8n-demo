@@ -1,0 +1,50 @@
+# Lokalne demo: sklep WooCommerce + n8n. Tylko do pokazu, hasła są testowe.
+services:
+  db:
+    image: mariadb:11
+    environment: { MARIADB_ROOT_PASSWORD: demo, MARIADB_DATABASE: wp }
+    volumes: [db:/var/lib/mysql]
+  wordpress:
+    image: wordpress:php8.3
+    depends_on: [db]
+    ports: ["127.0.0.1:8088:80"]
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: demo
+      WORDPRESS_DB_NAME: wp
+    volumes: [wp:/var/www/html]
+  cli:
+    image: wordpress:cli-php8.3
+    depends_on: [wordpress]
+    user: "33:33"
+    entrypoint: ["php", "-d", "memory_limit=512M", "/usr/local/bin/wp"]  # WooCommerce nie mieści się w domyślnych 128 MB
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_USER: root
+      WORDPRESS_DB_PASSWORD: demo
+      WORDPRESS_DB_NAME: wp
+    volumes: [wp:/var/www/html]
+    profiles: [tools]
+  n8n:
+    image: n8nio/n8n
+    ports: ["127.0.0.1:5678:5678"]
+    # Limit 1: przebiegi czekają w kolejce zamiast działać naraz. Bez tego harmonogram i ręczne uruchomienie
+    # mogą wziąć to samo zamówienie jednocześnie; faktura i tak powstaje jedna, ale właściciel dostaje fałszywy alarm.
+    # shortcut: jedna kolejka dla wszystkich przepływów; przy wielu sklepach na jednej instancji potrzebna blokada na zamówienie.
+    environment: { GENERIC_TIMEZONE: Europe/Warsaw, N8N_CONCURRENCY_PRODUCTION_LIMIT: 1 }
+    volumes: [n8n:/home/node/.n8n]
+  hurtownia:  # udaje serwer hurtowni: wystawia plik XML ze stanami i cenami
+    image: nginx:alpine
+    volumes: ["./hurtownia:/usr/share/nginx/html:ro"]
+  uslugi:  # udawany program do faktur i kurier (wzór: Fakturownia, InPost ShipX); podgląd: http://localhost:8090
+    image: node:22-alpine
+    working_dir: /app
+    command: node server.js
+    volumes: ["./uslugi:/app:ro"]
+    ports: ["127.0.0.1:8090:80"]
+  mailpit:  # lokalna skrzynka testowa: łapie wysłane e-maile, nic nie wychodzi do internetu
+    image: axllent/mailpit
+    ports: ["127.0.0.1:8025:8025"]
+    environment: { MP_SMTP_AUTH_ACCEPT_ANY: 1, MP_SMTP_AUTH_ALLOW_INSECURE: 1 }
+volumes: { db: {}, wp: {}, n8n: {} }
