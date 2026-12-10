@@ -8,7 +8,7 @@ Wszystko działa lokalnie w Dockerze. Program do faktur, kurier i model językow
 
 ![Przepływ zamówienia w edytorze n8n](przeplyw-zamowienie.webp)
 
-Opis, schemat i minutowe nagranie: https://adrianch.pl/integracje/
+Opis, schemat i półminutowe nagranie: https://adrianch.pl/integracje/
 
 ## Przepływy
 
@@ -37,7 +37,7 @@ Przepływy nie mają własnej bazy. Cały stan siedzi w polach meta zamówienia 
 Wymagania: Docker z Compose i Python 3.9 lub nowszy (wystarczy biblioteka standardowa; sprawdzone na 3.11).
 
     python przygotuj.py        # WordPress, WooCommerce, produkty, dane dostępowe n8n, import i publikacja przepływów
-    python test-wszystko.py    # siedem plików testów, 25 przypadków, około 8 minut
+    python test-wszystko.py    # siedem plików testów, 25 przypadków, około 5 minut
 
 - Sklep: http://localhost:8088 (panel `/wp-admin`, użytkownik `demo`, hasło `demo-lokalne`)
 - n8n: http://localhost:5678 (przy pierwszym wejściu poprosi o założenie konta właściciela)

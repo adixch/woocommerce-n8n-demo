@@ -32,7 +32,9 @@ PRODUKTY = {
 
 def http(url, dane=None, metoda=None, naglowki=None):
     """Wysyła zapytanie (z treścią JSON, jeśli podano dane) i zwraca odpowiedź: rozkodowany JSON albo tekst."""
-    zadanie = urllib.request.Request(url, method=metoda, headers={'Content-Type': 'application/json', **(naglowki or {})},
+    # Windows pod nazwą „localhost” próbuje najpierw ::1, gdzie Docker nie słucha, i dopiero po 2 s przechodzi na IPv4.
+    zadanie = urllib.request.Request(url.replace('//localhost:', '//127.0.0.1:', 1), method=metoda,
+                                     headers={'Content-Type': 'application/json', **(naglowki or {})},
                                      data=None if dane is None else json.dumps(dane).encode())
     with urllib.request.urlopen(zadanie, timeout=60) as odpowiedz:
         tekst = odpowiedz.read().decode('utf-8')

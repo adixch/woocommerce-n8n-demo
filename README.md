@@ -8,7 +8,7 @@ Everything runs locally in Docker. The invoicing software, the courier and the l
 
 ![Order workflow in the n8n editor](przeplyw-zamowienie.webp)
 
-Description, diagram and a one-minute recording: https://adrianch.pl/en/integrations/
+Description, diagram and a half-minute recording: https://adrianch.pl/en/integrations/
 
 ## Workflows
 
@@ -42,7 +42,7 @@ Alerts are sent once, not on every retry. An order can get two alerts only when 
 Requirements: Docker with Compose and Python 3.9 or newer (standard library only).
 
     python przygotuj.py        # installs WordPress and WooCommerce, creates products and n8n credentials, imports and publishes the workflows
-    python test-wszystko.py    # seven test files, 25 cases, about 8 minutes
+    python test-wszystko.py    # seven test files, 25 cases, about 5 minutes
 
 - Store: http://localhost:8088 (admin user `demo`, password `demo-lokalne`; local test values)
 - n8n: http://localhost:5678 (asks you to create an owner account on first visit)

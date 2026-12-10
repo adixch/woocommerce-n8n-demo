@@ -5,10 +5,11 @@ import shutil
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from playwright.sync_api import sync_playwright
 
-from sklep import MAIL, USLUGI, reset_uslug, uruchom, wc, wyczysc_poczte, zamow
+from sklep import MAIL, USLUGI, reset_uslug, stan_uslug, uruchom, wc, wyczysc_poczte, zamow
 
 EN = sys.argv[1:] == ['en']
 PLIK = 'demo-order.mp4' if EN else 'demo-zamowienie.mp4'
@@ -36,50 +37,70 @@ POKAZ_NAPIS = """tekst => {
   document.body.style.marginTop = '96px';
   pasek.textContent = tekst;
 }"""
-PRZEBIEG = 6  # sekundy: z zapasem tyle trwa jeden przebieg przepływu
+
+
+def czekaj_na_uslugi(warunek, sek=30):
+    """Czeka, aż udawane usługi spełnią warunek(stan). Usługi odpowiadają od razu, a wp-cli po kilku sekundach."""
+    koniec = time.time() + sek
+    while not warunek(stan_uslug()):
+        if time.time() > koniec:
+            raise SystemExit(f'Przepływ nie skończył pracy w {sek} s. Sprawdź w n8n, czy przepływy są włączone.')
+        time.sleep(0.3)
+
+
+def anuluj(nr):
+    wc('shop_order', 'update', str(nr), '--status=cancelled')
+    uruchom('zwroty')
+
 
 reset_uslug()
 wyczysc_poczte()
 klatki = pathlib.Path('nagranie-tmp')
 shutil.rmtree(klatki, ignore_errors=True)
 
-with sync_playwright() as playwright:
+# wp-cli potrzebuje kilku sekund na każde polecenie, więc sklep zmieniamy w tle, gdy widz czyta planszę
+with ThreadPoolExecutor(max_workers=1) as w_tle, sync_playwright() as playwright:
+    zamawianie = w_tle.submit(zamow, 'FIL-005', 2)
     przegladarka = playwright.chromium.launch(channel='msedge')
     ekran = {'width': 1280, 'height': 720}
     kontekst = przegladarka.new_context(viewport=ekran, record_video_dir=str(klatki), record_video_size=ekran)
+    start = time.time()
     strona = kontekst.new_page()
 
     def napis(numer, sekundy, **dane):
-        strona.wait_for_timeout(400)
         strona.evaluate(POKAZ_NAPIS, NAPISY[numer - 1].format(**dane))
         strona.wait_for_timeout(int(sekundy * 1000))
 
     strona.goto(USLUGI)
     napis(1, 3)
-    nr = zamow('FIL-005', 2)
-    napis(2, 2, nr=nr)
+    nr = zamawianie.result()
     uruchom('zamowienia')
-    time.sleep(PRZEBIEG)
+    napis(2, 2, nr=nr)
+    czekaj_na_uslugi(lambda stan: any(p['reference'] == f'zamowienie{nr}' for p in stan['przesylki']))
     strona.goto(USLUGI)
     napis(3, 4)
     strona.click('table a')
-    napis(4, 3.5)
+    strona.wait_for_url('**/invoice/*')  # napis wstawiony przed załadowaniem strony faktury zniknąłby razem ze starą stroną
     uruchom('ksef')  # zapis numeru KSeF w zamówieniu; atrapa pokazuje numer sama po 3 s od wystawienia faktury
+    napis(4, 3.5)
     strona.goto(MAIL)
-    strona.wait_for_timeout(600)
+    napis(5, 0.2)  # jeszcze na liście: Mailpit otwiera wiadomość bez przeładowania strony, więc napis zostaje
     strona.click('.message, [href*="/view/"]')
-    napis(5, 4)
-    wc('shop_order', 'update', str(nr), '--status=cancelled')
-    uruchom('zwroty')
-    time.sleep(PRZEBIEG)
+    anulowanie = w_tle.submit(anuluj, nr)  # dopiero po kliknięciu: inaczej pierwszy na liście byłby już e-mail o korekcie
+    strona.wait_for_timeout(4000)
+    anulowanie.result()
+    czekaj_na_uslugi(lambda stan: any(f['oid'] == f'zamowienie{nr}-korekta' for f in stan['faktury']))
     strona.goto(USLUGI)
     napis(6, 4)
     strona.click('table a >> nth=1')
+    strona.wait_for_url('**/invoice/*')
     napis(7, 4)
+    dlugosc = time.time() - start
     kontekst.close()
     przegladarka.close()
 
-subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(next(klatki.glob('*.webm'))), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
-                '-crf', '28', '-movflags', '+faststart', '-an', PLIK], check=True)
+# -t: Playwright dokleja na końcu powtórzoną ostatnią klatkę, więc film kończymy tam, gdzie skończył się pokaz
+subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(next(klatki.glob('*.webm'))), '-t', f'{dlugosc:.2f}', '-c:v', 'libx264',
+                '-pix_fmt', 'yuv420p', '-crf', '28', '-movflags', '+faststart', '-an', PLIK], check=True)
 shutil.rmtree(klatki)
 print('ok', PLIK, pathlib.Path(PLIK).stat().st_size // 1024, 'KB')
