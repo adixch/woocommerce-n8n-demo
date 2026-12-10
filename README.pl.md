@@ -2,163 +2,167 @@
 
 [English version](README.md)
 
-**Co tu jest (10.12.2026):** sklep WooCommerce i siedem przepływów n8n.
+Sklep WooCommerce i siedem przepływów n8n, które prowadzą zamówienie od zapłaty do wysyłki bez ręcznej pracy. Gdy któraś usługa zawiedzie, zamówienie czeka, a właściciel dostaje jeden e-mail z powodem.
+
+Wszystko działa lokalnie w Dockerze. Program do faktur, kurier i model językowy są **udawane** (`uslugi/server.js`): adresy, pola i odpowiedzi są wzorowane na dokumentacji API Fakturowni (razem ze statusami KSeF), InPost ShipX i Anthropic. Żadne prawdziwe konto nie było użyte. E-maile trafiają do lokalnej skrzynki Mailpit i nic nie wychodzi do internetu.
+
+![Przepływ zamówienia w edytorze n8n](przeplyw-zamowienie.webp)
+
+Opis, schemat i minutowe nagranie: https://adrianch.pl/integracje/
+
+## Przepływy
 
 | Przepływ | Plik | Test |
 |---|---|---|
 | Zamówienie → faktura → przesyłka → e-mail | `wf-zamowienie.json` | `test-zamowienie.py` |
+| Numer KSeF faktury w zamówieniu | `wf-ksef.json` | `test-ksef.py` |
+| Anulowanie lub zwrot → faktura korygująca | `wf-zwrot.json` | `test-zwrot.py` |
 | Stany i ceny z hurtowni | `wf-hurtownia.json` | `test-hurtownia.py` |
 | Dzienny raport dla właściciela | `wf-raport.json` | `test-raport.py` |
-| Anulowanie lub zwrot → faktura korygująca → e-mail | `wf-zwrot.json` | `test-zwrot.py` |
-| Numer KSeF faktury → zapis w zamówieniu, alarm przy odrzuceniu | `wf-ksef.json` | `test-ksef.py` |
-| Straż: nieobsłużone błędy pozostałych przepływów → alarm | `wf-straz.json` | `test-straz.py` |
-| Szkic odpowiedzi na pytanie klienta | `workflow.json` | ręcznie (krok z modelem wymaga klucza API) |
+| Straż: błędy, których pozostałe przepływy nie przewidziały | `wf-straz.json` | `test-straz.py` |
+| Szkic odpowiedzi na pytanie klienta | `wf-zapytania.json` | `test-zapytania.py` |
 
-Wszystkie testy naraz: `python test-wszystko.py`. Podglądy: sklep http://localhost:8088, n8n http://localhost:5678, skrzynka testowa http://localhost:8025, faktury i przesyłki http://localhost:8090. Opisy przepływów są w kolejnych sekcjach.
+Nazwy węzłów w przepływach są bez polskich znaków, bo służą też za identyfikatory w wyrażeniach n8n.
 
-Wszystko działa lokalnie w Dockerze. Program do faktur i kurier są udawane (kontener `uslugi`, wzorowany na API Fakturowni i InPost ShipX), e-maile trafiają do lokalnej skrzynki testowej, nic nie wychodzi do internetu.
+## Jak to unika duplikatów
 
-Sekcje „Test”, „Dwa tryby” i „Żeby powstawał szkic” poniżej dotyczą najstarszego przepływu: szkicu odpowiedzi na pytanie klienta (klient pisze wiadomość, n8n pobiera jego zamówienia ze sklepu, model przygotowuje szkic do akceptacji przez człowieka).
+Przepływy nie mają własnej bazy. Cały stan siedzi w polach meta zamówienia (`_faktura_nr`, `_przesylka_nr`, `_ksef_nr`, `_korekta_nr`, `_alarm`), a każdy przebieg pyta, czego danemu zamówieniu jeszcze brakuje. Przebieg można powtórzyć, przerwać albo wstrzymać na dzień: zrobi tylko to, co zostało.
+
+- Druga faktura i druga korekta dla tego samego zamówienia nie powstaną także wtedy, gdy numer nie zapisał się w zamówieniu: żądanie niesie numer zamówienia jako unikalny identyfikator (`oid_unique`), więc program do faktur odmawia powtórki.
+- Dwa przebiegi naraz n8n ustawia w kolejce (`N8N_CONCURRENCY_PRODUCTION_LIMIT: 1`).
+- Alarm przychodzi raz, nie przy każdej próbie. Zamówienie może dostać dwa alarmy tylko wtedy, gdy najpierw zawiodły faktury, a po ich naprawie kurier: to dwa różne powody.
 
 ## Uruchomienie
 
-    docker compose up -d
+Wymagania: Docker z Compose i Python 3.9 lub nowszy (wystarczy biblioteka standardowa; sprawdzone na 3.11).
+
+    python przygotuj.py        # WordPress, WooCommerce, produkty, dane dostępowe n8n, import i publikacja przepływów
+    python test-wszystko.py    # siedem plików testów, 25 przypadków, około 8 minut
 
 - Sklep: http://localhost:8088 (panel `/wp-admin`, użytkownik `demo`, hasło `demo-lokalne`)
-- n8n: http://localhost:5678 (lokalne konto testowe: dane w pliku `.env`, pola `N8N_EMAIL` i `N8N_PASSWORD`)
-- Skrzynka testowa: http://localhost:8025 (tu lądują e-maile wysłane w trybie automatycznym; nic nie wychodzi do internetu)
+- n8n: http://localhost:5678 (przy pierwszym wejściu poprosi o założenie konta właściciela)
+- Faktury i przesyłki w udawanych usługach: http://localhost:8090
+- Skrzynka testowa: http://localhost:8025
 
-Po zmianie plików przepływów wgraj je ponownie (Git Bash):
+Porty są otwarte tylko na 127.0.0.1. Hasła i tokeny są testowe i jawne; nie wystawiaj tego do internetu.
 
-    export MSYS_NO_PATHCONV=1
-    for f in workflow wf-*.json; do f=${f%.json}; docker compose cp $f.json n8n:/tmp/$f.json; docker compose exec -T n8n n8n import:workflow --input=/tmp/$f.json; done
-    for id in demoStraz1 demoTestBlad1 demoZapytania1 demoZamowienie1 demoHurtownia1 demoRaport1 demoZwrot1 demoKsef1; do docker compose exec -T n8n n8n publish:workflow --id=$id; done
-    docker compose restart n8n
+Sprawdzone na n8n 3.5.5 (wersja przypięta w `docker-compose.yml`), WooCommerce 11.3 i WordPressie 7.2.
 
-Postawienie od zera (czyste wolumeny, np. na innym komputerze): `python przygotuj.py`. Skrypt instaluje WordPressa i WooCommerce, zakłada sześć produktów, tworzy hasło aplikacji i dane dostępowe w n8n, importuje i włącza przepływy. Na już zainstalowanym sklepie niczego nie rusza. Sprawdzone 10.12.2026 w osobnym egzemplarzu (ostatnio o 8:30, już z kolejką przebiegów i poprawionym przepływem KSeF): po `przygotuj.py` przeszło wszystkie sześć testów, 19 przypadków.
-
-Drugi egzemplarz obok głównego (inne porty, własne wolumeny), np. do prób:
+Drugi egzemplarz obok głównego (inne porty, własne wolumeny), np. do sprawdzenia `przygotuj.py` od zera:
 
     export DEMO_COMPOSE="-p democzysty -f docker-compose.yml -f docker-compose.czysty.yml" DEMO_PORTY=10000
     python przygotuj.py && python test-wszystko.py
     docker compose -p democzysty -f docker-compose.yml -f docker-compose.czysty.yml down -v
 
-Testy biorą adresy i polecenie Dockera z `sklep.py`, a produkty znajdują po SKU. Wyjątek: `nagranie.py` działa tylko na głównym egzemplarzu.
+## Testy
 
-## Test
+Testy to zwykłe skrypty z asercjami. Zakładają zamówienia, włączają awarie w udawanych usługach (`POST /_awaria`), uruchamiają przepływy webhookiem i sprawdzają trzy miejsca: pola zamówienia, listę faktur i przesyłek w atrapie oraz skrzynkę Mailpit. Każdy plik można uruchomić osobno. Zamówień po sobie nie usuwają.
 
-    curl -X POST http://localhost:5678/webhook/zapytanie -H "Content-Type: application/json" -d "{\"email\":\"anna@example.test\",\"wiadomosc\":\"Kiedy dostanę swoje kubki?\"}"
+Awarię można też włączyć ręcznie:
 
-Odpowiedź zawiera `zamowienia` (dane ze sklepu) i `szkic` (tekst od modelu).
+    curl -X POST http://localhost:8090/_awaria -H "Content-Type: application/json" -d '{"faktury":true}'
 
-## Dwa tryby
+Przełączniki: `faktury`, `kurier`, `model`, `ksef`, `ksefDemo` (statusy konta testowego) i `ksefStatus` (wymuszony status, np. `offline`).
 
-- `szkic` (domyślny): odpowiedź czeka na akceptację człowieka.
-- `auto`: odpowiedź idzie do klienta od razu. Dodaj do zapytania `"tryb":"auto"`. Tryb ustawia system sklepu, nie klient.
+## Przepływy po kolei
 
-Bezpiecznik w trybie `auto`: e-mail wychodzi tylko wtedy, gdy znaleziono zamówienie na ten adres i model zwrócił odpowiedź. W każdym innym przypadku sprawa wraca do człowieka (`"wyslano": false`).
+### Zamówienie → faktura → przesyłka → e-mail
 
-Test bez klucza API: przepływ `wf-test.json` ma model zastąpiony atrapą (ścieżka `/webhook/zapytanie-test`, domyślnie wyłączony).
+Co 2 minuty bierze zamówienia w realizacji i dla każdego wystawia fakturę, zapisuje jej numer w zamówieniu, nadaje przesyłkę, zamyka zamówienie i wysyła klientowi e-mail z numerem przesyłki i fakturą.
 
-## Żeby powstawał szkic
+- **Program do faktur nie odpowiada:** zamówienie zostaje w realizacji, właściciel dostaje alarm, automat próbuje przy każdym przebiegu.
+- **Kurier nie odpowiada po wystawieniu faktury:** numer faktury jest już w zamówieniu, więc po naprawie automat nadaje tylko przesyłkę.
+- **Brakuje danych** (np. telefonu wymaganego przez paczkomat): faktura powstaje, przesyłka czeka, alarm podaje powód.
+- **Znane ograniczenie:** jeśli faktura powstała, a jej numer nie zapisał się w zamówieniu, kolejny przebieg dostaje odmowę powtórki i właściciel dostaje alarm „faktura dla tego zamówienia już istnieje”. Numer trzeba wtedy wpisać ręcznie. Automat nie szuka sam istniejącej faktury.
 
-W n8n otwórz przepływ „Zapytania klientów sklepu”, węzeł „Szkic odpowiedzi (Claude)”, i dodaj dane uwierzytelniające typu Header Auth: nazwa `x-api-key`, wartość to klucz API Anthropic. Bez klucza przepływ zwraca same dane zamówień.
+### Numer KSeF faktury w zamówieniu
 
-## Pliki
+Program do faktur wysyła fakturę do KSeF sam, ale numer KSeF przychodzi po chwili, a faktura może zostać odrzucona. Przepływ co 2 minuty pyta o faktury bez numeru i:
 
-- `docker-compose.yml`: WordPress, baza, n8n; usługa `cli` to wp-cli (`docker compose run --rm cli plugin list`).
-- `workflow.json`, `wf-*.json`: przepływy n8n. `wf-test.json` i `wf-test-blad.json` służą tylko testom.
-- `uslugi/server.js`: udawany program do faktur i kurier. `hurtownia/stany.xml`: przykładowy plik hurtowni.
-- `test-*.py`: testy; `nagranie.py pl|en`: nagrywa film z działającego łańcucha.
-- `.env`: testowe hasło aplikacji do API sklepu (tylko lokalne).
+- gdy faktura ma numer, zapisuje go w zamówieniu (`_ksef_nr`),
+- gdy jest w wysyłce (`processing`), wystawiona offline (`offline`), nie podlega KSeF (`not_applicable`) albo nie została do niego wysłana (pusty status), czeka bez alarmu,
+- przy każdym innym statusie wysyła jeden alarm z powodem i sprawdza dalej; po naprawie numer zapisuje się sam.
 
-## Ograniczenia
+Statusy z przedrostkiem `demo_` (konto podłączone do KSeF w trybie testowym) są traktowane tak samo. Atrapa nadaje numery w prawdziwym układzie, z sumą kontrolną.
 
-- Zamówienia są dopasowywane po adresie e-mail z wiadomości, bez weryfikacji, że pisze właściciel adresu. W prawdziwym sklepie odpowiedź musi iść wyłącznie na adres z zamówienia.
-- Hasła są testowe i jawne; nie wystawiać tego do internetu.
+Skrót: odpytywanie co 2 minuty. Z prawdziwą Fakturownią lepiej użyć jej webhooka; w chmurze n8n samo odpytywanie zużyłoby około 21 600 wykonań miesięcznie. Przepływ patrzy na 50 najnowszych zamówień i nie śledzi numerów KSeF faktur korygujących.
+
+### Anulowanie lub zwrot → faktura korygująca
+
+Co 5 minut sprawdza zamówienia anulowane i zwrócone. Jeśli zamówienie ma fakturę, a nie ma korekty, wystawia fakturę korygującą do zera, zapisuje jej numer (`_korekta_nr`) i wysyła klientowi e-mail. Żądanie jest zbudowane według przykładu z dokumentacji Fakturowni: `kind: "correction"`, `from_invoice_id`, a w każdej pozycji stan przed i po.
+
+Ograniczenia: korekta jest zawsze do zera, bez zwrotów częściowych. Zwrot pieniędzy i odwołanie przesyłki zostają po stronie właściciela.
+
+### Stany i ceny z hurtowni
+
+Co godzinę pobiera plik XML hurtowni (`hurtownia/stany.xml`, dane zmyślone), porównuje go ze sklepem po SKU i zapisuje tylko to, co się zmieniło. Właściciel dostaje e-mail z listą zmian.
+
+- Produkt, którego nie ma w pliku, zostaje bez zmian. Pozycja z hurtowni, której nie ma w sklepie, trafia tylko do raportu: zakładanie i usuwanie produktów zostaje decyzją właściciela.
+- Bezpiecznik: jeśli plik jest pusty albo pasuje do mniej niż połowy produktów sklepu, automat niczego nie zmienia i wysyła alarm.
+
+### Dzienny raport
+
+Codziennie o 18:00 jeden e-mail: ile było zamówień i na jaką kwotę, które zamówienia czekają na reakcję i którym produktom kończy się stan (mniej niż 5 sztuk). Niczego nie zmienia. Skoro przychodzi codziennie, jego brak jest też sygnałem, że n8n nie działa.
+
+### Straż
+
+Każdy przepływ ma ten przepływ ustawiony jako przepływ błędów (`settings.errorWorkflow`). Gdy któryś zatrzyma się na błędzie, którego sam nie obsłużył (zmieniona odpowiedź API, wygasłe hasło, błąd w kodzie), właściciel dostaje e-mail z nazwą przepływu, krokiem, treścią błędu i adresem wykonania. Działa dla przebiegów z harmonogramu i webhooka, nie przy ręcznym uruchomieniu w edytorze. Test wywołuje `wf-test-blad.json`, który celowo rzuca błąd.
+
+### Szkic odpowiedzi na pytanie klienta
+
+System sklepu (np. formularz kontaktowy) wysyła na webhook adres e-mail i wiadomość klienta. Przepływ pobiera zamówienia z tego adresu, prosi model o krótką odpowiedź i zwraca szkic razem z danymi zamówień.
+
+    curl -X POST http://localhost:5678/webhook/zapytanie -H "Content-Type: application/json" -H "X-Sklep-Token: demo-token" \
+      -d '{"email":"anna@example.test","wiadomosc":"Kiedy dostanę swoje kubki?"}'
+
+- Tryb domyślny: szkic czeka na akceptację człowieka. Z polem `"tryb":"auto"` odpowiedź idzie do klienta od razu, ale tylko gdy na ten adres istnieje zamówienie i model odpowiedział. W każdym innym przypadku sprawa wraca do człowieka.
+- Webhook wymaga tokenu w nagłówku, bo zwraca dane zamówień.
+- Model udaje kontener `uslugi`, więc pokaz nie potrzebuje klucza API, a przepływ **nie był uruchamiany z prawdziwym modelem**. Żeby go podłączyć, w węźle „Szkic odpowiedzi (Claude)” zmień adres na `https://api.anthropic.com/v1/messages` i przenieś klucz do danych logowania n8n (Header Auth, `x-api-key`).
+- Ograniczenie: zamówienia są dopasowywane po adresie e-mail z wiadomości, bez sprawdzenia, że pisze właściciel adresu. Dlatego odpowiedź idzie wyłącznie na adres z zamówienia.
+
+## Czego brakuje do wdrożenia u klienta
+
+Pokaz dowodzi przebiegu i obsługi awarii. Nie jest gotową integracją:
+
+- NIP i adres nabywcy nie trafiają do programu do faktur.
+- Stawka VAT jest stała (23%), bo sklep pokazowy nie ma włączonych podatków.
+- Prawdziwy InPost nadaje numer przesyłki po chwili; atrapa oddaje go przy pierwszym odczycie.
+- Etykiety przesyłek nie są pobierane.
+- Numery KSeF, faktury i przesyłki są w ukrytych polach meta; pokazanie ich w panelu zamówienia albo na koncie klienta to kilka linii PHP.
+- Webhooki do ręcznego uruchamiania nie mają uwierzytelnienia, a token udawanych usług jest wpisany w węzłach. Przy prawdziwych usługach jedno i drugie trafia do danych logowania n8n.
+- Listy zamówień i produktów są czytane bez stronicowania (20, 50 albo 100 najnowszych).
+- Adres faktury w e-mailu prowadzi do atrapy (`localhost:8090`).
 
 ## Serwer MCP (folder `mcp`)
 
-Jedno narzędzie tylko do odczytu, `zamowienia_klienta(email)`: asystent (np. Claude) może sam zapytać sklep o zamówienia klienta.
+Jedno narzędzie tylko do odczytu, `zamowienia_klienta(email)`: asystent (np. Claude) może sam zapytać sklep o zamówienia klienta. Wymaga Node.js 22.
 
-    cd mcp
-    npm install
-    node test.js
+    cp .env.example .env
+    docker compose run --rm cli user application-password create 1 mcp --porcelain    # wynik wpisz w .env jako WOO_APP_PASSWORD
+    cd mcp && npm install && npm test
 
 Podłączenie do Claude Code: `claude mcp add sklep-demo -- node <pełna ścieżka do tego folderu>/mcp/server.js`
 
-## Drugi przepływ: stany i ceny z hurtowni
+W pokazie serwer loguje się hasłem aplikacji administratora. U klienta powinien dostać klucz API WooCommerce z uprawnieniem tylko do odczytu.
 
-Plik `wf-hurtownia.json` (w n8n: „Stany i ceny z hurtowni”). Co godzinę pobiera plik XML hurtowni, porównuje go ze sklepem po SKU i zapisuje w WooCommerce tylko to, co się zmieniło. Właściciel dostaje e-mail z listą zmian.
+## Pliki
 
-- Hurtownię udaje kontener `hurtownia`, który wystawia `hurtownia/stany.xml` (dane zmyślone). U klienta w tym miejscu jest adres pliku jego hurtowni.
-- Produkt, którego nie ma w pliku, zostaje bez zmian i trafia do raportu. Pozycja z hurtowni, której nie ma w sklepie, też trafia do raportu; automat nie zakłada produktów.
-- Bezpiecznik: jeśli plik jest pusty albo pasuje do mniej niż połowy produktów sklepu, automat niczego nie zmienia i wysyła alarm. Urwany plik nie wyzeruje sklepu.
-- Ręczne uruchomienie: `curl -X POST http://localhost:5678/webhook/hurtownia -d "{}"`. Raport pojawi się w skrzynce testowej http://localhost:8025.
-- Test trzech przypadków (zwykły plik, powtórka, urwany plik): `python test-hurtownia.py`. Test zmienia stany w sklepie; przed kolejnym uruchomieniem przywróć je albo popraw oczekiwane wartości.
+- `docker-compose.yml`: MariaDB, WordPress, wp-cli (`docker compose run --rm cli plugin list`), n8n, udawane usługi, serwer pliku hurtowni, Mailpit.
+- `wf-*.json`: przepływy n8n (`wf-test-blad.json` służy tylko testowi straży).
+- `uslugi/server.js`: udawany program do faktur, kurier i model. `hurtownia/stany.xml`: przykładowy plik hurtowni.
+- `przygotuj.py`: stawianie od zera. `test-*.py`: testy. `sklep.py`: wspólne adresy i funkcje pomocnicze.
+- `nagranie.py pl|en`: nagrywa film `demo-zamowienie.mp4` albo `demo-order.mp4` (wymaga Playwrighta, przeglądarki Edge i ffmpeg).
 
-Raport wymienia też produkty, które są w hurtowni, a nie ma ich w sklepie, oraz te, które są w sklepie, a zniknęły z pliku. Automat tylko je zgłasza: zakładanie i usuwanie produktów zostaje decyzją właściciela.
+Po zmianie pliku przepływu wgraj go ponownie (Git Bash):
 
-## Trzeci przepływ: zamówienie → faktura → przesyłka → e-mail
+    export MSYS_NO_PATHCONV=1
+    docker compose cp wf-zamowienie.json n8n:/tmp/wf.json
+    docker compose exec -T n8n n8n import:workflow --input=/tmp/wf.json
+    docker compose exec -T n8n n8n publish:workflow --id=demoZamowienie1
+    docker compose restart n8n
 
-Plik `wf-zamowienie.json` (w n8n: „Zamowienie: faktura i przesylka”). Co 2 minuty bierze zamówienia w realizacji i dla każdego:
+## Autor
 
-1. wystawia fakturę w programie do faktur,
-2. zapisuje numer i adres faktury w zamówieniu,
-3. nadaje przesyłkę u kuriera i pobiera numer przesyłki,
-4. zamyka zamówienie i wysyła klientowi e-mail z numerem przesyłki i fakturą.
+Adrian Chalimoniuk, https://adrianch.pl. Robię sklepy WooCommerce i łączę je z innymi systemami.
 
-Program do faktur i kuriera udaje kontener `uslugi` (`uslugi/server.js`). Adresy, pola i kody odpowiedzi są wzorowane na API Fakturowni i InPost ShipX, więc u klienta zmienia się adres i token, a nie układ przepływu. Podgląd wystawionych faktur i przesyłek: http://localhost:8090.
-
-Co się dzieje, gdy coś zawiedzie:
-
-- **Program do faktur nie odpowiada:** zamówienie zostaje w realizacji, właściciel dostaje jeden alarm, a automat próbuje ponownie przy każdym przebiegu.
-- **Kurier nie odpowiada po wystawieniu faktury:** faktura jest już zapisana w zamówieniu, więc po naprawie automat nadaje tylko przesyłkę. Druga faktura nie powstanie także dlatego, że program do faktur odrzuca powtórkę dla tego samego numeru zamówienia (`oid_unique`).
-- **Brakuje danych (np. telefonu wymaganego przez paczkomat):** faktura powstaje, przesyłka czeka, właściciel dostaje alarm z powodem.
-- Alarm przychodzi raz na zamówienie, nie co 2 minuty.
-- **Dwa przebiegi naraz** (harmonogram trafia na ręczne uruchomienie albo poprzedni przebieg jeszcze trwa): n8n ma ustawioną kolejkę, jeden przebieg naraz (`N8N_CONCURRENCY_PRODUCTION_LIMIT: 1` w `docker-compose.yml`). Bez niej faktura i tak powstawała jedna, ale drugi przebieg dostawał od programu do faktur odmowę powtórki i właściciel dostawał fałszywy alarm.
-- **Znane ograniczenie:** jeśli faktura powstała, a jej numer nie zapisał się w zamówieniu (urwana odpowiedź albo błąd sklepu przy zapisie), kolejny przebieg dostanie odmowę powtórki i właściciel dostanie jeden alarm z powodem „faktura dla tego zamówienia już istnieje”. Numer trzeba wtedy wpisać w zamówieniu ręcznie. Automat nie szuka sam istniejącej faktury, bo nie sprawdziłem na prawdziwym koncie Fakturowni, jak przez API wyszukać fakturę po numerze zamówienia.
-
-Test sześciu przypadków: `python test-zamowienie.py` (tworzy nowe zamówienia w sklepie pokazowym).
-Awarię można włączyć ręcznie: `curl -X POST http://localhost:8090/_awaria -H "Content-Type: application/json" -d "{\"faktury\":true}"`.
-
-Różnice wobec prawdziwych usług, o których trzeba pamiętać przy wdrożeniu:
-- InPost nadaje numer przesyłki po chwili, nie od razu; w prawdziwym przepływie między nadaniem a odczytem numeru potrzebne jest czekanie albo osobny przebieg.
-- Token do usług jest tu jawny (`demo-token`); u klienta trafia do zaszyfrowanych danych logowania n8n.
-- Stawka VAT jest stała (23%), bo sklep pokazowy nie ma włączonych podatków.
-
-## Czwarty przepływ: dzienny raport dla właściciela
-
-Plik `wf-raport.json` (w n8n: „Dzienny raport dla wlasciciela”). Codziennie o 18:00 wysyła właścicielowi jeden e-mail: ile było zamówień i na jaką kwotę, które zamówienia czekają, bo automat nie dał rady ich obsłużyć, oraz którym produktom kończy się stan (mniej niż 5 sztuk). Niczego w sklepie nie zmienia.
-
-Ręczne uruchomienie: `curl -X POST http://localhost:5678/webhook/raport -d "{}"`. Test: `python test-raport.py` (porównuje treść raportu ze stanem sklepu).
-
-## Piąty przepływ: anulowanie lub zwrot → faktura korygująca
-
-Plik `wf-zwrot.json` (w n8n: „Anulowanie lub zwrot: korekta faktury”). Co 5 minut sprawdza zamówienia anulowane i zwrócone. Jeśli zamówienie ma fakturę, a nie ma korekty, wystawia fakturę korygującą do zera, zapisuje jej numer w zamówieniu (`_korekta_nr`) i wysyła klientowi e-mail. Gdy program do faktur nie odpowiada, właściciel dostaje jeden alarm, a automat próbuje ponownie przy kolejnym przebiegu.
-
-Treść żądania jest zbudowana według przykładu z dokumentacji API Fakturowni: `kind: "correction"`, `from_invoice_id`, a w każdej pozycji `correction_before_attributes` i `correction_after_attributes`. Dlatego przepływ zamówień zapisuje teraz także identyfikator faktury (`_faktura_id`).
-
-Ręczne uruchomienie: `curl -X POST http://localhost:5678/webhook/zwroty -d "{}"`. Test: `python test-zwrot.py`.
-
-Ograniczenia: korekta jest zawsze do zera (całe zamówienie), bez zwrotów częściowych. Zwrot pieniędzy klientowi i ewentualne odwołanie przesyłki zostają po stronie właściciela. W prawdziwym wdrożeniu korekta w KSeF wymaga numeru KSeF faktury pierwotnej; tym zajmuje się program do faktur, ale trzeba to sprawdzić na koncie klienta.
-
-## Szósty przepływ: numer KSeF faktury w zamówieniu
-
-Plik `wf-ksef.json` (w n8n: „KSeF: numer faktury w zamowieniu”). Program do faktur wysyła fakturę do KSeF sam, ale numer KSeF przychodzi po chwili, a faktura może zostać odrzucona. Atrapa naśladuje pola Fakturowni: `gov_status` (`processing`, potem `ok` albo `server_error`) i `gov_id`. Przepływ co 2 minuty bierze zamówienia z fakturą bez numeru KSeF, pyta program do faktur o status i:
-
-- gdy faktura ma numer, zapisuje go w zamówieniu (`_ksef_nr`),
-- gdy jest jeszcze w wysyłce, nic nie robi i wraca przy kolejnym przebiegu,
-- przy każdym innym statusie wysyła właścicielowi jeden alarm z powodem (`_alarm_ksef`) i sprawdza dalej; po naprawie numer zapisuje się sam.
-
-Statusy z przedrostkiem `demo_` (konto Fakturowni podłączone do KSeF w trybie testowym) przepływ traktuje tak samo jak produkcyjne. Bez alarmu czeka, gdy faktura jest w wysyłce (`processing`), została wystawiona w trybie offline (`offline`), nie podlega KSeF (`not_applicable`) albo w ogóle nie została do niego wysłana (`gov_status` puste, np. faktura dla osoby prywatnej przy automatycznej wysyłce tylko dla firm). Alarm idzie przy pozostałych statusach i wtedy, gdy programu do faktur nie da się odpytać.
-
-Skrót: przepływ odpytuje co 2 minuty. Z prawdziwą Fakturownią lepiej użyć jej webhooka, który odpala się po nadaniu numeru KSeF; w chmurze n8n odpytywanie co 2 minuty zużyłoby około 21 600 wykonań miesięcznie.
-
-Test: `python test-ksef.py` (pięć przypadków: numer po chwili, brak powtórek, awaria KSeF z jednym alarmem, statusy trybu testowego, faktura poza KSeF albo offline bez fałszywego alarmu). Awarię włącza się tak: `curl -X POST localhost:8090/_awaria -d '{"ksef":true}'`. Ograniczenia: przepływ patrzy na 50 najnowszych zamówień i nie śledzi numerów KSeF faktur korygujących.
-
-## Straż: błędy, których automat nie przewidział
-
-Plik `wf-straz.json` (w n8n: „Straz: nieobsluzone bledy automatow”). Każdy przepływ ma go ustawionego jako przepływ błędów (`settings.errorWorkflow`). Gdy którykolwiek zatrzyma się na błędzie, którego sam nie obsłużył (zmieniona odpowiedź API, wygasłe hasło, błąd w kodzie), właściciel dostaje e-mail z nazwą przepływu, krokiem, treścią błędu i adresem wykonania w n8n. Awarie przewidziane (usługa nie odpowiada, brak danych w zamówieniu) dalej obsługują same przepływy, alarmem raz na zamówienie.
-
-Test: `python test-straz.py` wywołuje przepływ `wf-test-blad.json`, który celowo rzuca błąd, i sprawdza, że przyszedł jeden alarm. Straż działa tylko dla aktywnych przepływów uruchomionych harmonogramem albo webhookiem, nie przy ręcznym uruchomieniu w edytorze.
+Licencja MIT.

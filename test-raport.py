@@ -1,26 +1,32 @@
 """Test dziennego raportu: porównuje treść e-maila ze stanem sklepu. Uruchom: python test-raport.py"""
-import json, re, subprocess, sys, time, urllib.request
-from sklep import DC, N8N, MAIL
-sys.stdout.reconfigure(encoding='utf-8')
-M = MAIL + '/api/v1/'
-get = lambda u: json.loads(urllib.request.urlopen(u, timeout=60).read().decode('utf-8'))
-def wc(*a):
-    out = subprocess.run([*DC, 'run', '--rm', 'cli', 'wc', *a, '--user=1', '--format=json'], capture_output=True, text=True, encoding='utf-8').stdout
-    return json.loads(out[out.index('['):])
+import re
 
-urllib.request.urlopen(urllib.request.Request(M + 'messages', method='DELETE'))
-urllib.request.urlopen(urllib.request.Request(N8N + '/webhook/raport', data=b'{}', headers={'Content-Type': 'application/json'}, method='POST'), timeout=60).read()
-time.sleep(1)
-m = get(M + 'messages')['messages']
-assert len(m) == 1 and re.fullmatch(r'Raport dnia: \d+ zamówie(nie|nia|ń), \d+,\d\d zł', m[0]['Subject']), [x['Subject'] for x in m]
-tresc = get(M + 'message/' + m[0]['ID'])['Text']
+from sklep import po_przebiegu, poczta, reset_uslug, tresc, uruchom, ustaw_produkt, wc_json, wyczysc_poczte, zamow
 
-niskie = [p for p in wc('product', 'list', '--fields=sku,stock_quantity,manage_stock', '--per_page=100') if p['manage_stock'] and p['stock_quantity'] < 5]
-pelne = [p for p in wc('product', 'list', '--fields=sku,stock_quantity,manage_stock', '--per_page=100') if p['manage_stock'] and p['stock_quantity'] >= 5]
-assert niskie and all(p['sku'] in tresc for p in niskie), 'brakuje produktu z niskim stanem'
-assert not any(p['sku'] in tresc for p in pelne), 'w raporcie jest produkt z pełnym stanem'
-czekaja = [o['id'] for o in wc('shop_order', 'list', '--status=processing', '--fields=id,meta_data') if any(x['key'] == '_alarm' for x in o['meta_data'])]
-zamkniete = [o['id'] for o in wc('shop_order', 'list', '--status=completed', '--fields=id')]
-assert all(f'zamówienie {i},' in tresc for i in czekaja), 'brakuje zamówienia czekającego z alarmem'
-assert not any(f'zamówienie {i},' in tresc for i in zamkniete), 'zamknięte zamówienie trafiło na listę czekających'
-print(m[0]['Subject']); print(tresc); print(f'\nOK: {len(niskie)} produktów z niskim stanem, {len(czekaja)} zamówień czekających')
+# Przygotowanie: jeden produkt z niskim stanem i jedno zamówienie, z którym automat sobie nie poradził.
+reset_uslug()
+ustaw_produkt('TAL-002', stock_quantity=0)
+utkniete = zamow('KUB-001', telefon='')  # bez telefonu przesyłka nie wyjdzie
+po_przebiegu('zamowienia', utkniete, '_alarm')
+wyczysc_poczte()
+
+uruchom('raport')
+(wiadomosc,) = [w for w in poczta() if w['Subject'].startswith('Raport dnia')]
+assert re.fullmatch(r'Raport dnia: \d+ zamówie(nie|nia|ń), \d+,\d\d zł', wiadomosc['Subject']), wiadomosc['Subject']
+raport = tresc(wiadomosc)
+
+produkty = [p for p in wc_json('product', 'list', '--fields=sku,stock_quantity,manage_stock', '--per_page=100') if p['manage_stock']]
+niskie = [p['sku'] for p in produkty if p['stock_quantity'] < 5]
+pelne = [p['sku'] for p in produkty if p['stock_quantity'] >= 5]
+assert 'TAL-002' in niskie and all(sku in raport for sku in niskie), 'brakuje produktu z niskim stanem'
+assert not any(sku in raport for sku in pelne), 'w raporcie jest produkt z pełnym stanem'
+
+w_realizacji = wc_json('shop_order', 'list', '--status=processing', '--fields=id,meta_data')
+czekaja = [z['id'] for z in w_realizacji if any(m['key'] == '_alarm' for m in z['meta_data'])]
+zamkniete = [z['id'] for z in wc_json('shop_order', 'list', '--status=completed', '--fields=id')]
+assert utkniete in czekaja and all(f'zamówienie {nr},' in raport for nr in czekaja), 'brakuje zamówienia czekającego z alarmem'
+assert not any(f'zamówienie {nr},' in raport for nr in zamkniete), 'zamknięte zamówienie trafiło na listę czekających'
+
+print(wiadomosc['Subject'])
+print(raport)
+print(f'\nOK: {len(niskie)} produktów z niskim stanem, {len(czekaja)} zamówień czekających')

@@ -84,7 +84,7 @@
      0
     ],
     "parameters": {
-     "jsCode": "// Dla każdego zamówienia w realizacji przygotowuje dane faktury i przesyłki.\n// Niczego nie wysyła: decyduje tylko, co zostało do zrobienia (faktura mogła powstać w poprzednim przebiegu).\nconst dzis = new Date().toISOString().slice(0, 10);\nconst za7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);\nreturn $input.all().map(i => i.json).filter(o => o.id).map(o => {\n  const meta = Object.fromEntries(o.meta_data.map(m => [m.key, m.value]));\n  const b = o.billing, nazwa = b.company || `${b.first_name} ${b.last_name}`.trim();\n  // shortcut: stała stawka VAT 23%, bo sklep pokazowy nie ma włączonych podatków; u klienta stawka przychodzi z pozycji zamówienia\n  const positions = o.line_items.map(l => ({ name: l.name, tax: 23, total_price_gross: Number(l.total) + Number(l.total_tax), quantity: l.quantity }));\n  if (Number(o.shipping_total) > 0) positions.push({ name: 'Dostawa', tax: 23, total_price_gross: Number(o.shipping_total) + Number(o.shipping_tax), quantity: 1 });\n  const paczkomat = meta._paczkomat;\n  return { json: {\n    id: o.id, ma_fakture: !!meta._faktura_nr, alarm: !!meta._alarm,\n    faktura: { invoice: { kind: 'vat', oid: 'zamowienie' + o.id, oid_unique: 'yes', sell_date: dzis, issue_date: dzis, payment_to: za7,\n      buyer_name: nazwa, buyer_email: b.email, positions } },\n    przesylka: { reference: 'zamowienie' + o.id, parcels: { template: 'small' },\n      receiver: { first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone,\n        address: { street: b.address_1, city: b.city, post_code: b.postcode, country_code: 'PL' } },\n      service: paczkomat ? 'inpost_locker_standard' : 'inpost_courier_standard',\n      custom_attributes: paczkomat ? { target_point: paczkomat } : {} },\n  } };\n});"
+     "jsCode": "// Dla każdego zamówienia w realizacji przygotowuje dane faktury i przesyłki.\n// Niczego nie wysyła: ustala tylko, co zostało do zrobienia (faktura mogła powstać w poprzednim przebiegu).\n// shortcut: 20 najnowszych zamówień w realizacji, bez stronicowania; przy większym ruchu dodać pętlę po stronach.\n// $now liczy w strefie przepływu (Europe/Warsaw); data z UTC cofałaby faktury wystawione tuż po północy o jeden dzień\nconst dzis = $now.toISODate(), za7 = $now.plus({ days: 7 }).toISODate();\nconst brutto = (netto, podatek) => Math.round((Number(netto) + Number(podatek)) * 100) / 100; // bez groszowych resztek z dodawania ułamków\nreturn $input.all().map(i => i.json).filter(o => o.id).map(o => {\n  const meta = Object.fromEntries(o.meta_data.map(m => [m.key, m.value]));\n  const b = o.billing, nazwa = b.company || `${b.first_name} ${b.last_name}`.trim();\n  // shortcut: stała stawka VAT 23%, bo sklep pokazowy nie ma włączonych podatków; u klienta stawka przychodzi z pozycji zamówienia\n  const positions = o.line_items.map(l => ({ name: l.name, tax: 23, total_price_gross: brutto(l.total, l.total_tax), quantity: l.quantity }));\n  if (Number(o.shipping_total) > 0) positions.push({ name: 'Dostawa', tax: 23, total_price_gross: brutto(o.shipping_total, o.shipping_tax), quantity: 1 });\n  const paczkomat = meta._paczkomat;\n  return { json: {\n    id: o.id, ma_fakture: !!meta._faktura_nr, alarm: !!meta._alarm,\n    faktura: { invoice: { kind: 'vat', oid: 'zamowienie' + o.id, oid_unique: 'yes', sell_date: dzis, issue_date: dzis, payment_to: za7,\n      buyer_name: nazwa, buyer_email: b.email, positions } },\n    przesylka: { reference: 'zamowienie' + o.id, parcels: { template: 'small' },\n      receiver: { first_name: b.first_name, last_name: b.last_name, email: b.email, phone: b.phone,\n        address: { street: b.address_1, city: b.city, post_code: b.postcode, country_code: 'PL' } },\n      service: paczkomat ? 'inpost_locker_standard' : 'inpost_courier_standard',\n      custom_attributes: paczkomat ? { target_point: paczkomat } : {} },\n  } };\n});"
     }
    },
    {
@@ -170,14 +170,15 @@
      "genericAuthType": "httpBasicAuth",
      "sendBody": true,
      "specifyBody": "json",
-     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_faktura_nr', value: $json.number }, { key: '_faktura_id', value: String($json.id) }, { key: '_faktura_url', value: 'http://localhost:8090/invoice/' + $json.token }] }) }}"
+     "jsonBody": "={{ JSON.stringify({ meta_data: [{ key: '_faktura_nr', value: $json.number }, { key: '_faktura_id', value: String($json.id) }, { key: '_faktura_url', value: 'http://localhost:8090/invoice/' + $json.token }].concat($('Plan').item.json.alarm ? [{ key: '_alarm', value: null }] : []) }) }}"
     },
     "credentials": {
      "httpBasicAuth": {
       "id": "woodemo1",
       "name": "Sklep demo (haslo aplikacji)"
      }
-    }
+    },
+    "notes": "Usuwa też znacznik _alarm: faktura już jest, więc ewentualna awaria kuriera dostanie własny alarm."
    },
    {
     "id": "Nadaj przesylke",
@@ -324,7 +325,7 @@
     ],
     "parameters": {
      "mode": "runOnceForEachItem",
-     "jsCode": "const p = $('Plan').item.json, e = $json.error ?? $json;\nconst opis = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e)).toString().slice(0, 300);\nreturn { json: { id: p.id, alarm: p.alarm,\n  tresc: `Zamówienie ${p.id} nie zostało obsłużone automatycznie.\\n\\nPowód: ${opis}\\n\\nAutomat spróbuje ponownie przy następnym przebiegu. Ten alarm przychodzi raz na zamówienie.` } };"
+     "jsCode": "const p = $('Plan').item.json, e = $json.error ?? $json;\nconst opis = typeof e === 'string' ? e : (e.message || e.description || JSON.stringify(e)).toString().slice(0, 300);\nreturn { json: { id: p.id, alarm: p.alarm,\n  tresc: `Zamówienie ${p.id} nie zostało obsłużone automatycznie.\\n\\nPowód: ${opis}\\n\\nAutomat spróbuje ponownie przy następnym przebiegu. Alarm przychodzi raz dla faktury i raz dla przesyłki, nie przy każdej próbie.` } };"
     }
    },
    {

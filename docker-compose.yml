@@ -1,4 +1,4 @@
-# Lokalne demo: sklep WooCommerce + n8n. Tylko do pokazu, hasła są testowe.
+# Lokalny pokaz: sklep WooCommerce i n8n. Hasła są testowe, a porty otwarte tylko na 127.0.0.1.
 services:
   db:
     image: mariadb:11
@@ -27,7 +27,7 @@ services:
     volumes: [wp:/var/www/html]
     profiles: [tools]
   n8n:
-    image: n8nio/n8n
+    image: n8nio/n8n:3.5.5  # wersja, na której przechodzą testy; polecenia CLI n8n zmieniają się między wydaniami
     ports: ["127.0.0.1:5678:5678"]
     # Limit 1: przebiegi czekają w kolejce zamiast działać naraz. Bez tego harmonogram i ręczne uruchomienie
     # mogą wziąć to samo zamówienie jednocześnie; faktura i tak powstaje jedna, ale właściciel dostaje fałszywy alarm.
@@ -37,7 +37,7 @@ services:
   hurtownia:  # udaje serwer hurtowni: wystawia plik XML ze stanami i cenami
     image: nginx:alpine
     volumes: ["./hurtownia:/usr/share/nginx/html:ro"]
-  uslugi:  # udawany program do faktur i kurier (wzór: Fakturownia, InPost ShipX); podgląd: http://localhost:8090
+  uslugi:  # udawany program do faktur, kurier i model językowy (uslugi/server.js); podgląd: http://localhost:8090
     image: node:22-alpine
     working_dir: /app
     command: node server.js

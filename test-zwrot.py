@@ -1,59 +1,59 @@
 """Test przepływu anulowanie zamówienia -> faktura korygująca -> e-mail. Uruchom: python test-zwrot.py
-Tworzy w sklepie pokazowym nowe zamówienia; niczego nie sprząta."""
-import json, subprocess, sys, time, urllib.request
-from sklep import DC, USLUGI, N8N, MAIL, pid
-sys.stdout.reconfigure(encoding='utf-8')
-U, N, M = USLUGI, N8N + '/webhook/', MAIL + '/api/v1/messages'
-FIL = pid('FIL-005')
+Zakłada w sklepie pokazowym nowe zamówienia i ich nie usuwa."""
+import time
 
-def http(url, data=None, method=None):
-    r = urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None, headers={'Content-Type': 'application/json'}, method=method)
-    t = urllib.request.urlopen(r, timeout=60).read().decode('utf-8')
-    return json.loads(t) if t.strip().startswith(('{', '[')) else t
+from sklep import (PRODUKTY, awaria, nadane_zamowienie, po_przebiegu, reset_uslug, stan_uslug, tematy, uruchom,
+                   ustaw_meta, wc, wyczysc_poczte, zamowienie)
 
-def wc(*a):
-    return subprocess.run([*DC, 'run', '--rm', 'cli', 'wc', *a, '--user=1'], capture_output=True, text=True, encoding='utf-8').stdout
+PRZEBIEG = 6  # sekundy: z zapasem tyle trwa jeden przebieg przepływu
+KOREKTA = 'Zamówienie {}: korekta faktury'
+POMOC = 'Zamówienie {}: korekta faktury wymaga pomocy'
+CENA = PRODUKTY['FIL-005'][2]  # filiżanka kosztuje tyle samo w sklepie i w pliku hurtowni
 
-def meta(i):
-    out = wc('shop_order', 'get', str(i), '--format=json')
-    return {m['key']: m['value'] for m in json.loads(out[out.index('{'):])['meta_data']}
 
-def czekaj(i, klucz, webhook):
-    http(N + webhook, {})
-    for _ in range(15):
-        time.sleep(2); m = meta(i)
-        if klucz in m: return m
-    raise AssertionError(f'zamówienie {i}: brak {klucz} po 30 s, meta: {m}')
+def anuluj(nr):
+    wc('shop_order', 'update', str(nr), '--status=cancelled')
 
-def oplacone_i_anulowane():
-    out = wc('shop_order', 'create', '--status=processing', '--porcelain',
-             '--billing=' + json.dumps({'first_name': 'Anna', 'last_name': 'Nowak', 'email': 'anna@example.test', 'phone': '500600700', 'address_1': 'Lipowa 1', 'city': 'Lublin', 'postcode': '20-001'}),
-             '--line_items=' + json.dumps([{'product_id': FIL, 'quantity': 1}]), '--meta_data=' + json.dumps([{'key': '_paczkomat', 'value': 'BTO02M'}]))
-    i = int(out.strip().split()[-1])
-    czekaj(i, '_przesylka_nr', 'zamowienia')
-    wc('shop_order', 'update', str(i), '--status=cancelled')
-    return i
 
-tematy = lambda: [m['Subject'] for m in http(M)['messages']]
-korekty = lambda: [f for f in http(U + '/_stan')['faktury'] if f['kind'] == 'correction']
+def korekty(nr):
+    """Faktury korygujące zamówienia w udawanym programie do faktur."""
+    return [f for f in stan_uslug()['faktury'] if f['oid'] == f'zamowienie{nr}-korekta']
 
-http(U + '/_reset', {}); http(M, method='DELETE')
 
-a = oplacone_i_anulowane()
-m = czekaj(a, '_korekta_nr', 'zwroty'); k = korekty()
-assert len(k) == 1 and k[0]['from_invoice_id'] == int(m['_faktura_id']) and k[0]['price_gross'] == -59.0  # cena FIL-005 jest taka sama w sklepie i w pliku hurtowni and m['_korekta_nr'].startswith('FK'), (k, m)
-time.sleep(2); assert tematy().count(f'Zamówienie {a}: korekta faktury') == 1, tematy()
-print(f'1. anulowane zamówienie {a}: korekta {m["_korekta_nr"]} do faktury {m["_faktura_nr"]} na -59,00 zł, e-mail do klienta')
+reset_uslug()
+wyczysc_poczte()
 
-http(N + 'zwroty', {}); time.sleep(6)
-assert len(korekty()) == 1 and tematy().count(f'Zamówienie {a}: korekta faktury') == 1
+a = nadane_zamowienie('FIL-005')
+anuluj(a)
+meta = po_przebiegu('zwroty', a, '_korekta_nr')
+(korekta,) = korekty(a)
+assert korekta['from_invoice_id'] == int(meta['_faktura_id']) and korekta['price_gross'] == -CENA, (korekta, meta)
+assert meta['_korekta_nr'].startswith('FK'), meta
+time.sleep(2)
+assert tematy().count(KOREKTA.format(a)) == 1, tematy()
+print(f'1. anulowane zamówienie {a}: korekta {meta["_korekta_nr"]} do faktury {meta["_faktura_nr"]} na -{CENA:.2f} zł, e-mail do klienta')
+
+uruchom('zwroty')
+time.sleep(PRZEBIEG)
+assert len(korekty(a)) == 1 and tematy().count(KOREKTA.format(a)) == 1, tematy()
 print('2. kolejny przebieg: bez drugiej korekty i bez drugiego e-maila')
 
-b = oplacone_i_anulowane()
-http(U + '/_awaria', {'faktury': True})
-m = czekaj(b, '_alarm_korekta', 'zwroty'); http(N + 'zwroty', {}); time.sleep(6)
-assert '_korekta_nr' not in meta(b) and len(korekty()) == 1 and tematy().count(f'Zamówienie {b}: korekta faktury wymaga pomocy') == 1, tematy()
-http(U + '/_awaria', {'faktury': False})
-m = czekaj(b, '_korekta_nr', 'zwroty')
-assert len(korekty()) == 2
-print(f'3. awaria programu do faktur: jeden alarm mimo dwóch prób, po naprawie korekta {m["_korekta_nr"]}')
+ustaw_meta(a, _korekta_nr=None)  # jak po awarii sklepu: korekta powstała, ale jej numer nie zapisał się w zamówieniu
+po_przebiegu('zwroty', a, '_alarm_korekta')
+uruchom('zwroty')
+time.sleep(PRZEBIEG)
+assert len(korekty(a)) == 1 and tematy().count(POMOC.format(a)) == 1, tematy()
+ustaw_meta(a, _korekta_nr=meta['_korekta_nr'])
+print('3. numer korekty zginął: program do faktur odmawia drugiej korekty, właściciel dostaje jeden alarm')
+
+b = nadane_zamowienie('FIL-005')
+awaria(faktury=True)  # przed anulowaniem, żeby przebieg z harmonogramu nie zdążył wystawić korekty
+anuluj(b)
+po_przebiegu('zwroty', b, '_alarm_korekta')
+uruchom('zwroty')
+time.sleep(PRZEBIEG)
+assert '_korekta_nr' not in zamowienie(b)[1] and not korekty(b) and tematy().count(POMOC.format(b)) == 1, tematy()
+awaria(faktury=False)
+meta = po_przebiegu('zwroty', b, '_korekta_nr')
+assert len(korekty(b)) == 1
+print(f'4. awaria programu do faktur: jeden alarm mimo dwóch prób, po naprawie korekta {meta["_korekta_nr"]}')

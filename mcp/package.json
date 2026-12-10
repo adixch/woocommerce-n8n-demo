@@ -1,15 +1,11 @@
 {
-  "name": "mcp",
+  "name": "sklep-demo-mcp",
   "version": "1.0.0",
-  "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
+  "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node test.js"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"

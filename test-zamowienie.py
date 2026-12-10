@@ -1,86 +1,81 @@
 """Test przepływu zamówienie -> faktura -> przesyłka -> e-mail. Uruchom: python test-zamowienie.py
-Tworzy w sklepie pokazowym nowe zamówienia; niczego nie sprząta."""
-import json, subprocess, sys, time, urllib.request
-from sklep import DC, USLUGI, N8N as _N, MAIL, pid
-sys.stdout.reconfigure(encoding='utf-8')
-U, N, M = USLUGI, _N + '/webhook/zamowienia', MAIL + '/api/v1/messages'
-MISKA = pid('MIS-003')
-from sklep import wp as _wp
-CENA = float(_wp('wc', 'product', 'get', str(MISKA), '--user=1', '--field=regular_price').strip().split()[-1])
+Zakłada w sklepie pokazowym nowe zamówienia i ich nie usuwa."""
+import threading
+import time
 
-def http(url, data=None, method=None):
-    r = urllib.request.Request(url, data=json.dumps(data).encode() if data is not None else None, headers={'Content-Type': 'application/json'}, method=method)
-    t = urllib.request.urlopen(r, timeout=60).read().decode('utf-8')
-    return json.loads(t) if t.strip().startswith(('{', '[')) else t
+from sklep import awaria, czekaj, pid, reset_uslug, stan_uslug, tematy, uruchom, wc, wyczysc_poczte, zamow, zamowienie
 
-def wc(*a):
-    out = subprocess.run([*DC, 'run', '--rm', 'cli', 'wc', *a, '--user=1'], capture_output=True, text=True, encoding='utf-8').stdout
-    return out
+PRZEBIEG = 6  # sekundy: z zapasem tyle trwa jeden przebieg przepływu
+NADANE = 'Zamówienie {}: faktura i numer przesyłki'
+POMOC = 'Zamówienie {}: automat potrzebuje pomocy'
+# cenę czytamy ze sklepu, bo zmienia ją przepływ hurtowni
+CENA_MISKI = float(wc('product', 'get', str(pid('MIS-003')), '--field=regular_price').split()[-1])
 
-def zamow(telefon='500600700', paczkomat='BTO02M'):
-    out = wc('shop_order', 'create', '--status=processing', '--porcelain',
-             '--billing=' + json.dumps({'first_name': 'Anna', 'last_name': 'Nowak', 'email': 'anna@example.test', 'phone': telefon, 'address_1': 'Lipowa 1', 'city': 'Lublin', 'postcode': '20-001'}),
-             '--line_items=' + json.dumps([{'product_id': MISKA, 'quantity': 2}]),
-             '--meta_data=' + json.dumps([{'key': '_paczkomat', 'value': paczkomat}] if paczkomat else []))
-    return int(out.strip().split()[-1])
 
-def zamowienie(i):
-    out = wc('shop_order', 'get', str(i), '--format=json')
-    o = json.loads(out[out.index('{'):])
-    return o['status'], {m['key']: m['value'] for m in o['meta_data']}
+def w_uslugach(nr):
+    """Ile faktur i ile przesyłek ma zamówienie w udawanych usługach."""
+    stan, znak = stan_uslug(), f'zamowienie{nr}'
+    return sum(f['oid'] == znak for f in stan['faktury']), sum(p['reference'] == znak for p in stan['przesylki'])
 
-def przebieg(i, czekaj_na=None):
-    http(N, {})
-    for _ in range(15):
-        time.sleep(2); s = zamowienie(i)
-        if czekaj_na is None or czekaj_na(s): return s
-    return s
 
-tematy = lambda: [m['Subject'] for m in http(M)['messages']]
-stan = lambda: http(U + '/_stan')
+reset_uslug()
+wyczysc_poczte()
 
-http(U + '/_reset', {}); http(M, method='DELETE')
-
-a = zamow()
-st, meta = przebieg(a, lambda s: s[0] == 'completed')
-assert st == 'completed' and meta.get('_faktura_nr') and meta.get('_przesylka_nr'), (st, meta)
-s = stan(); assert len(s['faktury']) == 1 and len(s['przesylki']) == 1 and s['faktury'][0]['price_gross'] == 2 * CENA, s
-assert tematy() == [f'Zamówienie {a}: faktura i numer przesyłki'], tematy()
+a = zamow('MIS-003', 2)
+uruchom('zamowienia')
+status, meta = czekaj(a, lambda status, meta: status == 'completed')
+assert meta.get('_faktura_nr') and meta.get('_przesylka_nr'), meta
+assert w_uslugach(a) == (1, 1), stan_uslug()
+(faktura,) = [f for f in stan_uslug()['faktury'] if f['oid'] == f'zamowienie{a}']
+assert faktura['price_gross'] == 2 * CENA_MISKI, faktura
+assert tematy().count(NADANE.format(a)) == 1, tematy()
 print(f'1. zwykłe zamówienie {a}: faktura {meta["_faktura_nr"]}, przesyłka {meta["_przesylka_nr"]}, e-mail do klienta')
 
-http(N, {}); time.sleep(6); s = stan()
-assert len(s['faktury']) == 1 and len(s['przesylki']) == 1 and len(tematy()) == 1
+uruchom('zamowienia')
+time.sleep(PRZEBIEG)
+assert w_uslugach(a) == (1, 1) and tematy().count(NADANE.format(a)) == 1, (stan_uslug(), tematy())
 print('2. kolejny przebieg: bez duplikatów')
 
-http(U + '/_awaria', {'faktury': True}); b = zamow()
-st, meta = przebieg(b, lambda s: '_alarm' in s[1])
-assert st == 'processing' and '_faktura_nr' not in meta and meta.get('_alarm'), (st, meta)
-http(N, {}); time.sleep(6)
-assert tematy().count(f'Zamówienie {b}: automat potrzebuje pomocy') == 1, tematy()
+awaria(faktury=True)
+b = zamow('MIS-003', 2)
+uruchom('zamowienia')
+status, meta = czekaj(b, lambda status, meta: '_alarm' in meta)
+assert status == 'processing' and '_faktura_nr' not in meta, (status, meta)
+uruchom('zamowienia')
+time.sleep(PRZEBIEG)
+assert tematy().count(POMOC.format(b)) == 1, tematy()
 print(f'3. awaria programu do faktur: zamówienie {b} czeka, jeden alarm mimo dwóch prób')
 
-http(U + '/_awaria', {'faktury': False, 'kurier': True})
-st, meta = przebieg(b, lambda s: '_faktura_nr' in s[1])
-assert st == 'processing' and meta.get('_faktura_nr') and '_przesylka_nr' not in meta, (st, meta)
-http(U + '/_awaria', {'kurier': False})
-st, meta = przebieg(b, lambda s: s[0] == 'completed')
-s = stan(); assert st == 'completed' and len(s['faktury']) == 2 and len(s['przesylki']) == 2, (st, s)
-print(f'4. awaria kuriera po wystawieniu faktury: po naprawie zamówienie {b} dokończone, faktura tylko jedna')
+awaria(faktury=False, kurier=True)
+uruchom('zamowienia')
+status, meta = czekaj(b, lambda status, meta: '_faktura_nr' in meta)
+assert status == 'processing' and '_przesylka_nr' not in meta, (status, meta)
+uruchom('zamowienia')  # faktura już jest, więc awaria kuriera to nowy powód i dostaje własny alarm
+czekaj(b, lambda status, meta: '_alarm' in meta)
+uruchom('zamowienia')
+time.sleep(PRZEBIEG)
+assert tematy().count(POMOC.format(b)) == 2, tematy()
+awaria(kurier=False)
+uruchom('zamowienia')
+czekaj(b, lambda status, meta: status == 'completed')
+assert w_uslugach(b) == (1, 1), stan_uslug()
+print(f'4. awaria kuriera po wystawieniu faktury: osobny alarm, po naprawie zamówienie {b} dokończone, faktura tylko jedna')
 
-c = zamow(telefon='')
-st, meta = przebieg(c, lambda s: '_alarm' in s[1])
-assert st == 'processing' and meta.get('_faktura_nr') and meta.get('_alarm'), (st, meta)
+c = zamow('MIS-003', 2, telefon='')
+uruchom('zamowienia')
+status, meta = czekaj(c, lambda status, meta: '_alarm' in meta)
+assert status == 'processing' and meta.get('_faktura_nr'), (status, meta)
 print(f'5. zamówienie {c} bez telefonu: faktura jest, przesyłka wstrzymana, alarm do właściciela')
 
-import threading
-d = zamow(); przed = stan()
-ts = [threading.Thread(target=http, args=(N, {})) for _ in range(2)]
-[t.start() for t in ts]; [t.join() for t in ts]
-for _ in range(15):
-    time.sleep(2)
-    if zamowienie(d)[0] == 'completed': break
-time.sleep(6)  # drugi przebieg czeka w kolejce n8n; dajemy mu czas na ewentualny fałszywy alarm
-s = stan()
-assert zamowienie(d)[0] == 'completed' and len(s['faktury']) == len(przed['faktury']) + 1 and len(s['przesylki']) == len(przed['przesylki']) + 1, s
-assert tematy().count(f'Zamówienie {d}: automat potrzebuje pomocy') == 0 and tematy().count(f'Zamówienie {d}: faktura i numer przesyłki') == 1, tematy()
+d = zamow('MIS-003', 2)
+watki = [threading.Thread(target=uruchom, args=('zamowienia',)) for _ in range(2)]
+for watek in watki:
+    watek.start()
+for watek in watki:
+    watek.join()
+czekaj(d, lambda status, meta: status == 'completed')
+time.sleep(PRZEBIEG)  # drugi przebieg czeka w kolejce n8n; dajemy mu czas na ewentualny fałszywy alarm
+assert w_uslugach(d) == (1, 1), stan_uslug()
+assert zamowienie(d)[0] == 'completed'
+assert tematy().count(POMOC.format(d)) == 0 and tematy().count(NADANE.format(d)) == 1, tematy()
 print(f'6. dwa przebiegi naraz: zamówienie {d} obsłużone raz, bez fałszywego alarmu')
