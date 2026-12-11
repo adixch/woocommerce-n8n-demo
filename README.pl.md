@@ -157,7 +157,7 @@ W pokazie serwer loguje się hasłem aplikacji administratora. U klienta powinie
 - `przygotuj.py`: stawianie od zera. `test-*.py`: testy. `sklep.py`: wspólne adresy i funkcje pomocnicze.
 - `katalog.py`: kategorie, opisy i zdjęcia produktów (`obrazy/`); z opcją `--webhooki` każe też sklepowi zawiadamiać witrynę. `sklep-webhooki.php`: pozwala WordPressowi w Dockerze połączyć się z witryną na tym samym komputerze.
 - `witryna/`: witryna w Next.js. `test-witryna.py`: jej test od końca do końca (wymaga Node.js, więc nie należy do `test-wszystko.py`).
-- `nagranie.py pl|en`: nagrywa film `demo-zamowienie.mp4` albo `demo-order.mp4` (wymaga Playwrighta, przeglądarki Edge i ffmpeg).
+- `nagranie.py pl|en`: nagrywa film `demo-zamowienie.mp4` albo `demo-order.mp4` (wymaga Playwrighta, przeglądarki Edge i ffmpeg). `nagranie-witryna.py`: nagrywa film witryny pokazywany w kopii statycznej.
 
 Po zmianie pliku przepływu wgraj go ponownie (Git Bash):
 

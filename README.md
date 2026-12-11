@@ -82,7 +82,7 @@ If an invoice was created but its number failed to save on the order, the next r
 - `przygotuj.py`: setup from empty volumes. `test-*.py`: tests. `sklep.py`: shared addresses and helpers.
 - `katalog.py`: product categories, descriptions and pictures (`obrazy/`); with `--webhooki` it also makes the store notify the storefront. `sklep-webhooki.php`: lets WordPress in Docker reach a storefront on the same machine.
 - `witryna/`: the Next.js storefront. `test-witryna.py`: its end-to-end test (needs Node.js, so it is not part of `test-wszystko.py`).
-- `nagranie.py`: records the demo video (needs Playwright, Microsoft Edge and ffmpeg).
+- `nagranie.py`: records the demo video (needs Playwright, Microsoft Edge and ffmpeg). `nagranie-witryna.py`: records the storefront clip shown in the static copy.
 - `mcp/`: a read-only MCP server with one tool, `zamowienia_klienta(email)`, so an assistant can look up a customer's orders. Setup and test: see the Polish README.
 
 ## Author

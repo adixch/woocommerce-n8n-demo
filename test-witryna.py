@@ -29,9 +29,9 @@ produkt = wc_json('product', 'get', str(pid(SKU)), '--fields=regular_price,stock
 cena, stan = float(produkt['regular_price']), produkt['stock_quantity']
 zamowienie = None
 try:
-    ustaw_produkt(SKU, regular_price=cena)  # zapis bez zmian: wyrównuje stronę ze sklepem, gdyby przegapiła wcześniejszą zmianę
+    ustaw_produkt(SKU, regular_price=f'{cena:g}')  # zapis bez zmian: wyrównuje stronę ze sklepem, gdyby przegapiła wcześniejszą zmianę
     czekaj_na_strone(cena, 'InStock')
-    ustaw_produkt(SKU, regular_price=cena + 1)
+    ustaw_produkt(SKU, regular_price=f'{cena + 1:g}')
     czekaj_na_strone(cena + 1, 'InStock')
     print('1. zmiana ceny w sklepie: gotowa strona produktu pokazuje nową cenę bez przebudowy')
 
@@ -48,5 +48,5 @@ try:
 finally:
     if zamowienie:
         wc('shop_order', 'delete', str(zamowienie), '--force=true')
-    ustaw_produkt(SKU, regular_price=cena, stock_quantity=stan)
+    ustaw_produkt(SKU, regular_price=f'{cena:g}', stock_quantity=stan)  # :g, żeby w sklepie zostało „15”, a nie „15.0”
     czekaj_na_strone(cena, 'InStock')  # odświeżona strona trafia na dysk; inaczej kolejna budowa wzięłaby dane z testu

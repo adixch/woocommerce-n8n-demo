@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Bricolage_Grotesque } from "next/font/google";
 import Link from "next/link";
-import { absoluteUrl, OPEN_GRAPH, REPO_URL, SITE_NAME, STATIC_EXPORT } from "@/lib/site";
+import { absoluteUrl, BASE_PATH, OPEN_GRAPH, REPO_URL, SITE_NAME, STATIC_EXPORT } from "@/lib/site";
 import "./globals.css";
 
 const font = Bricolage_Grotesque({ subsets: ["latin", "latin-ext"], axes: ["opsz", "wdth"] });
@@ -40,9 +40,25 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             To sklep pokazowy, niczego się tu nie kupi. Produkty, ceny, stany i zdjęcia są wpisane w panelu WordPress
             (WooCommerce), a tę witrynę generuje z nich Next.js.{" "}
             {STATIC_EXPORT
-              ? "Oglądasz statyczną kopię. W wersji z serwerem strona odświeża się sama po każdej zmianie produktu w panelu."
+              ? "Oglądasz statyczną kopię. W wersji z serwerem strona odświeża się sama po każdej zmianie produktu w panelu, co pokazuje nagranie."
               : "Po zmianie produktu w panelu strona odświeża się sama, bez przebudowy."}
           </p>
+          {/* The copy cannot refresh itself, so it shows a recording of the server version doing it. */}
+          {STATIC_EXPORT && (
+            <video
+              className="site-footer__film"
+              controls
+              preload="none"
+              muted
+              playsInline
+              poster={`${BASE_PATH}/pokaz/zmiana-ceny.webp`}
+              width={1280}
+              height={720}
+              aria-label="Nagranie: zmiana ceny w panelu WordPressa i ta sama strona witryny chwilę później"
+            >
+              <source src={`${BASE_PATH}/pokaz/zmiana-ceny.mp4`} type="video/mp4" />
+            </video>
+          )}
           <p>
             {STATIC_EXPORT ? "Kopia z" : "Strona wygenerowana"} {generated} · <a href={REPO_URL}>kod na GitHubie</a> ·{" "}
             <a href="https://adrianch.pl">adrianch.pl</a>

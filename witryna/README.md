@@ -4,7 +4,7 @@
 
 A product catalogue in Next.js 16 that takes everything from the demo WooCommerce store in this repository: names, prices, stock, descriptions, categories and pictures. The shop owner keeps editing products in WordPress; visitors get prebuilt HTML pages.
 
-Static copy: https://adrianch.pl/sklep-pokazowy/
+Static copy, with a 15-second recording of a price change in its footer: https://adrianch.pl/sklep-pokazowy/
 
 ## How it works
 

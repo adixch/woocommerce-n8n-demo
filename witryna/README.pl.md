@@ -4,7 +4,7 @@
 
 Katalog produktów w Next.js 16, który wszystko bierze ze sklepu pokazowego WooCommerce z tego repozytorium: nazwy, ceny, stany, opisy, kategorie i zdjęcia. Właściciel dalej edytuje produkty w WordPressie, a klient dostaje gotowe strony HTML.
 
-Kopia statyczna: https://adrianch.pl/sklep-pokazowy/
+Kopia statyczna, w stopce z 15-sekundowym nagraniem zmiany ceny: https://adrianch.pl/sklep-pokazowy/
 
 ## Jak to działa
 

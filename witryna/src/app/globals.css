@@ -442,9 +442,19 @@ a.tile:focus-visible {
   color: var(--on-cobalt-quiet);
 }
 
-.site-footer p + p {
+.site-footer p + p,
+.site-footer video + p {
   margin-top: 14px;
   font-size: 0.9375rem;
+}
+
+.site-footer__film {
+  display: block;
+  width: 100%;
+  max-width: 640px;
+  height: auto;
+  margin-top: 18px;
+  border-radius: var(--radius);
 }
 
 .site-footer a {
