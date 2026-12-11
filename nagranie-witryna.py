@@ -46,13 +46,15 @@ try:
         kontekst.add_init_script(f"addEventListener('DOMContentLoaded', () => ({POKAZ_NAPIS})(window.napisFilmu))")
         start = time.time()
         strona = kontekst.new_page()
+        # Rozgrzewka poza filmem: pierwsza klatka nagrania bywa pomniejszona i zostaje na ekranie, dopóki obraz się nie zmieni.
+        strona.goto(WITRYNA + STRONA)
 
         def scena(tekst, adres):
             strona.add_init_script(f'window.napisFilmu = {json.dumps(tekst)}')  # obowiązuje do następnej sceny, także po przeładowaniu
             strona.goto(adres)
-            strona.evaluate(POKAZ_NAPIS, tekst)  # ponowne narysowanie: bez niego pierwsza scena zostaje w nagraniu pomniejszona
 
         scena(f'1. Witryna sklepu w Next.js: kubek kosztuje {zl(stara)}', WITRYNA + STRONA)
+        poczatek = time.time() - start  # film zaczyna się tutaj, po rozgrzewce
         strona.wait_for_timeout(3500)
 
         scena('2. Właściciel zmienia cenę w zwykłym panelu WordPressa', f'{SKLEP}/wp-admin/post.php?post={pid(SKU)}&action=edit')
@@ -68,7 +70,7 @@ try:
 
         scena(f'3. Ta sama strona chwilę później: {zl(nowa)}, bez przebudowy witryny', WITRYNA + STRONA)
         strona.wait_for_timeout(4500)
-        dlugosc = time.time() - start
+        dlugosc = time.time() - start - poczatek
         kontekst.close()
         przegladarka.close()
 finally:
@@ -76,8 +78,8 @@ finally:
     http(WITRYNA + STRONA)  # odświeżona strona trafia na dysk, jak na końcu test-witryna.py
 
 FILM.parent.mkdir(parents=True, exist_ok=True)
-# -t: Playwright dokleja na końcu powtórzoną ostatnią klatkę, więc film kończymy tam, gdzie skończył się pokaz
-subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(next(klatki.glob('*.webm'))), '-t', f'{dlugosc:.2f}', '-c:v', 'libx264',
+# -ss pomija rozgrzewkę. -t: Playwright dokleja na końcu powtórzoną ostatnią klatkę, więc film kończymy tam, gdzie skończył się pokaz
+subprocess.run(['ffmpeg', '-y', '-v', 'error', '-i', str(next(klatki.glob('*.webm'))), '-ss', f'{poczatek:.2f}', '-t', f'{dlugosc:.2f}', '-c:v', 'libx264',
                 '-pix_fmt', 'yuv420p', '-crf', '28', '-movflags', '+faststart', '-an', str(FILM)], check=True)
 subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', '2', '-i', str(FILM), '-frames:v', '1', str(FILM.with_suffix('.webp'))], check=True)
 shutil.rmtree(klatki)
