@@ -49,6 +49,11 @@ Wynik jest w `out/`. Folder na końcu `SITE_URL` staje się ścieżką bazową. 
 - Stronicowania: katalog czyta pierwsze 100 produktów.
 - Cache Components: Next.js 16.5 nie obsługuje ich w eksporcie statycznym, więc obie wersje używają znaczników pamięci `fetch`.
 
-Plik `sklep-webhooki.php` z folderu wyżej jest potrzebny tylko dlatego, że sklep i witryna działają na jednym komputerze: WordPress nie wysyła zapytań pod adresy prywatne. Witryna z publicznym adresem go nie potrzebuje. Webhooki celują w `host.docker.internal`, który zapewnia Docker Desktop; na Linuksie dopisz `extra_hosts: ["host.docker.internal:host-gateway"]` do usługi `wordpress` (tego tu nie sprawdzałem).
+Plik `sklep-webhooki.php` z folderu wyżej jest potrzebny tylko dlatego, że sklep i witryna działają na jednym komputerze: WordPress nie wysyła zapytań pod adresy prywatne, a jego kolejka w tle, która zwykle wysyła webhooki w ciągu około minuty, w tym układzie Dockera nie rusza sama. Plik pozwala sklepowi połączyć się z witryną i każe wysyłać te webhooki od razu. Witryna z publicznym adresem go nie potrzebuje. Webhooki celują w `host.docker.internal`, który zapewnia Docker Desktop; na Linuksie dopisz `extra_hosts: ["host.docker.internal:host-gateway"]` do usługi `wordpress` (tego tu nie sprawdzałem).
+
+Zanim witryna dostanie publiczny adres:
+
+- Ustaw własny `WOO_WEBHOOK_SECRET` i to samo hasło w webhookach sklepu. `demo-webhook` to jawna wartość testowa.
+- Wskazuj w `WOO_URL` tylko sklep, nad którym masz kontrolę. Opisy produktów trafiają na stronę jako HTML, tak jak zwraca je Store API (WordPress filtruje je funkcją `wp_kses_post`).
 
 Sprawdzone z Next.js 16.5.1 i Node.js 22 w systemie Windows.

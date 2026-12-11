@@ -49,6 +49,11 @@ The result is in `out/`. A folder at the end of `SITE_URL` becomes the base path
 - Pagination: the catalogue reads the first 100 products.
 - Cache Components: Next.js 16.5 does not support them in a static export, so both builds use `fetch` cache tags.
 
-`sklep-webhooki.php` in the parent folder exists only because the store and the storefront run on one machine: WordPress refuses to call private addresses. A storefront with a public address does not need it. The webhooks point at `host.docker.internal`, which Docker Desktop provides; on Linux add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `wordpress` service (not tested here).
+`sklep-webhooki.php` in the parent folder exists only because the store and the storefront run on one machine: WordPress refuses to call private addresses, and its background queue, which normally sends webhooks within about a minute, does not run by itself in this Docker setup. The file lets the store reach the storefront and makes it send these webhooks at once. A storefront with a public address does not need it. The webhooks point at `host.docker.internal`, which Docker Desktop provides; on Linux add `extra_hosts: ["host.docker.internal:host-gateway"]` to the `wordpress` service (not tested here).
+
+Before the storefront gets a public address:
+
+- Set your own `WOO_WEBHOOK_SECRET` and the same secret in the shop's webhooks. `demo-webhook` is a public test value.
+- Point `WOO_URL` only at a shop you control. Product descriptions are rendered as HTML, as the Store API returns them (WordPress filters them with `wp_kses_post`).
 
 Tested with Next.js 16.5.1 and Node.js 22 on Windows.
