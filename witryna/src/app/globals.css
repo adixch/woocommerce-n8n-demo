@@ -1,0 +1,451 @@
+/* A wall of cream tiles on cobalt, after Polish stoneware: stamped dots, blue ink, one warm rust for warnings. */
+:root {
+  --cobalt: oklch(0.37 0.15 264);
+  --cobalt-deep: oklch(0.26 0.11 264);
+  --cobalt-line: oklch(0.5 0.13 264);
+  --tile: #f2ede5; /* equals the background painted into the product pictures */
+  --on-cobalt-quiet: oklch(0.87 0.04 264);
+  --ink-quiet: oklch(0.43 0.08 264);
+  --rule: oklch(0.26 0.11 264 / 0.18);
+  --rust: oklch(0.5 0.16 40);
+  --grout: clamp(8px, 1vw, 12px);
+  --gutter: clamp(14px, 3.5vw, 48px);
+  --radius: 6px;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* A row of stamped dots, used as the rule under the header and above the footer. */
+  --stamps: radial-gradient(circle at 4px 4px, var(--tile) 0 3px, transparent 3.6px);
+}
+
+*,
+::before,
+::after {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html {
+  background: var(--cobalt);
+  color: var(--tile);
+  scrollbar-color: var(--cobalt-line) var(--cobalt-deep);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100dvh;
+  font-size: 1.0625rem;
+  line-height: 1.55;
+}
+
+::selection {
+  background: var(--tile);
+  color: var(--cobalt-deep);
+}
+
+.tile ::selection {
+  background: var(--cobalt);
+  color: var(--tile);
+}
+
+a {
+  color: inherit;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.22em;
+}
+
+:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.site-header,
+.page,
+.site-footer {
+  width: min(100% - 2 * var(--gutter), 1320px);
+  margin-inline: auto;
+}
+
+/* Header */
+
+.site-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 32px;
+  padding-block: 22px 30px;
+  background: var(--stamps) left bottom / 18px 8px repeat-x;
+}
+
+.wordmark {
+  font-size: 1.375rem;
+  font-weight: 800;
+  font-stretch: 85%;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.site-header nav {
+  display: flex;
+  gap: 24px;
+  font-size: 0.9375rem;
+}
+
+.site-header nav a {
+  padding-block: 6px;
+  text-decoration: none;
+}
+
+.site-header nav a:hover {
+  text-decoration: underline;
+}
+
+/* The wall: every product is one tile, the gaps are the grout. */
+
+.page {
+  padding-top: var(--grout);
+}
+
+.wall {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--grout);
+}
+
+/* The list keeps its semantics while the tiles sit directly on the wall grid. */
+.wall__list,
+.wall__list > li {
+  display: contents;
+}
+
+.intro {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1 / -1;
+  padding-block: clamp(20px, 5vw, 44px) clamp(16px, 3vw, 28px);
+}
+
+.intro h1 {
+  font-size: clamp(2.5rem, 6.4vw, 4.75rem);
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 0.95;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.intro p {
+  max-width: 34ch;
+  margin-top: 16px;
+  color: var(--on-cobalt-quiet);
+  font-size: 1.125rem;
+}
+
+.intro p a {
+  color: var(--tile);
+}
+
+.categories {
+  display: grid;
+  justify-items: start;
+  margin-top: 28px;
+  padding: 0;
+  list-style: none;
+}
+
+.categories a {
+  display: flex;
+  align-items: center;
+  gap: 0.6em;
+  padding-block: 5px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+/* A stamped dot: a ring for every category, filled in for the open one. */
+.categories a::before {
+  flex: none;
+  width: 0.62em;
+  height: 0.62em;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  content: "";
+  transition: background-color 0.25s var(--ease-out);
+}
+
+.categories a:hover::before,
+.categories a[aria-current="page"]::before {
+  background: currentColor;
+}
+
+.categories a:hover {
+  text-decoration: underline;
+}
+
+.categories span {
+  color: var(--on-cobalt-quiet);
+  font-size: 0.875em;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 700px) {
+  .wall {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1040px) {
+  .wall {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .intro {
+    grid-column: span 2;
+    padding: 20px 32px 16px 0;
+  }
+
+  .intro nav {
+    margin-top: auto;
+  }
+}
+
+/* Tiles */
+
+.tile {
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--tile);
+  color: var(--cobalt-deep);
+}
+
+a.tile {
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+}
+
+a.tile:hover,
+a.tile:focus-visible {
+  box-shadow: 0 22px 28px -14px oklch(0.14 0.07 264 / 0.7);
+}
+
+a.tile:focus-visible {
+  outline-color: var(--tile);
+}
+
+.product-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+
+.tile--out .product-image {
+  filter: grayscale(1) opacity(0.5);
+}
+
+.tile__body {
+  display: grid;
+  gap: 2px;
+  margin-top: -6px;
+  padding: 0 20px 20px;
+}
+
+.tile__name {
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.price {
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.price s {
+  margin-right: 0.4em;
+  color: var(--ink-quiet);
+  font-weight: 450;
+}
+
+.tile__out,
+.stock--out {
+  color: var(--rust);
+}
+
+.tile__out {
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+/* Movement only for visitors who have not asked for less of it: the tiles settle onto the wall
+   one after another when a page opens, and lift under the pointer. */
+@media (prefers-reduced-motion: no-preference) {
+  a.tile {
+    animation: settle 0.7s var(--ease-out) backwards;
+    animation-delay: calc(var(--i, 0) * 50ms);
+    transition:
+      transform 0.45s var(--ease-out),
+      box-shadow 0.45s var(--ease-out);
+  }
+
+  a.tile:hover,
+  a.tile:focus-visible {
+    transform: translateY(-6px);
+  }
+
+  .product-image {
+    transition: scale 0.6s var(--ease-out);
+  }
+
+  a.tile:hover .product-image {
+    scale: 1.05;
+  }
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(18px) scale(0.97);
+    }
+  }
+}
+
+/* Product page */
+
+.breadcrumb {
+  padding-block: 8px 20px;
+  color: var(--on-cobalt-quiet);
+  font-size: 0.9375rem;
+}
+
+.breadcrumb a {
+  color: var(--tile);
+}
+
+.product {
+  display: grid;
+  gap: var(--grout);
+}
+
+.product__picture {
+  display: grid;
+  place-items: center;
+}
+
+.product__info {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+  padding: clamp(22px, 4vw, 52px);
+}
+
+.product__info h1 {
+  font-size: clamp(2.125rem, 4.6vw, 3.5rem);
+  font-weight: 800;
+  font-stretch: 80%;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.product__summary {
+  max-width: 36ch;
+  font-size: 1.1875rem;
+  line-height: 1.4;
+}
+
+.product__info .price {
+  margin-top: 10px;
+  font-size: 1.875rem;
+  line-height: 1.1;
+}
+
+.stock {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  font-weight: 600;
+}
+
+.stock::before {
+  flex: none;
+  width: 0.62em;
+  height: 0.62em;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.product__description {
+  max-width: 62ch;
+  margin-top: 10px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+}
+
+.product__description > * + * {
+  margin-top: 0.8em;
+}
+
+.product__note {
+  color: var(--ink-quiet);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 820px) {
+  .product {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.related {
+  margin-top: clamp(44px, 6vw, 76px);
+}
+
+.related h2 {
+  margin-bottom: 16px;
+  font-size: 1.5rem;
+  font-weight: 750;
+  font-stretch: 85%;
+  letter-spacing: -0.01em;
+}
+
+/* Footer */
+
+.site-footer {
+  margin-top: clamp(56px, 8vw, 104px);
+  padding-block: 38px 44px;
+  background: var(--stamps) left top / 18px 8px repeat-x;
+}
+
+.site-footer h2 {
+  margin-bottom: 8px;
+  font-size: 1.25rem;
+  font-weight: 750;
+  font-stretch: 85%;
+}
+
+.site-footer p {
+  max-width: 68ch;
+  color: var(--on-cobalt-quiet);
+}
+
+.site-footer p + p {
+  margin-top: 14px;
+  font-size: 0.9375rem;
+}
+
+.site-footer a {
+  color: var(--tile);
+}

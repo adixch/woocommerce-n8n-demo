@@ -9,6 +9,7 @@ import time
 import urllib.error
 import urllib.request
 
+from katalog import uzupelnij
 from sklep import DC, N8N, PRODUKTY, SKLEP, wc, wp
 
 
@@ -61,6 +62,7 @@ wp('option', 'update', 'woocommerce_currency', 'PLN')
 wp('option', 'update', 'woocommerce_onboarding_profile', '{"skipped":true}', '--format=json')
 for sku, (nazwa, stan, cena) in PRODUKTY.items():
     wc('product', 'create', f'--name={nazwa}', f'--sku={sku}', f'--regular_price={cena}', '--manage_stock=true', f'--stock_quantity={stan}', check=True)
+uzupelnij()  # kategorie, opisy i zdjęcia, z których korzysta witryna w Next.js
 
 print('2. Dane dostępowe w n8n', flush=True)
 haslo_aplikacji = wp('user', 'application-password', 'create', '1', 'demo-n8n', '--porcelain', check=True).split()[-1]

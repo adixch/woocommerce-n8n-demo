@@ -24,6 +24,10 @@ Opis, schemat i półminutowe nagranie: https://adrianch.pl/integracje/
 
 Nazwy węzłów w przepływach są bez polskich znaków, bo służą też za identyfikatory w wyrażeniach n8n.
 
+## Witryna w Next.js (folder `witryna`)
+
+Katalog produktów w Next.js, który czyta ten sam sklep przez WooCommerce Store API. Strony są gotowymi plikami; po zmianie produktu podpisany webhook WooCommerce odświeża je bez przebudowy. Opis i uruchomienie: [witryna/README.pl.md](witryna/README.pl.md).
+
 ## Jak to unika duplikatów
 
 Przepływy nie mają własnej bazy. Cały stan siedzi w polach meta zamówienia (`_faktura_nr`, `_przesylka_nr`, `_ksef_nr`, `_korekta_nr`, `_alarm`), a każdy przebieg pyta, czego danemu zamówieniu jeszcze brakuje. Przebieg można powtórzyć, przerwać albo wstrzymać na dzień: zrobi tylko to, co zostało.
@@ -36,7 +40,7 @@ Przepływy nie mają własnej bazy. Cały stan siedzi w polach meta zamówienia 
 
 Wymagania: Docker z Compose i Python 3.9 lub nowszy (wystarczy biblioteka standardowa; sprawdzone na 3.11).
 
-    python przygotuj.py        # WordPress, WooCommerce, produkty, dane dostępowe n8n, import i publikacja przepływów
+    python przygotuj.py        # WordPress, WooCommerce, produkty ze zdjęciami, dane dostępowe n8n, import i publikacja przepływów
     python test-wszystko.py    # siedem plików testów, 25 przypadków, około 5 minut
 
 - Sklep: http://localhost:8088 (panel `/wp-admin`, użytkownik `demo`, hasło `demo-lokalne`)
@@ -151,6 +155,8 @@ W pokazie serwer loguje się hasłem aplikacji administratora. U klienta powinie
 - `wf-*.json`: przepływy n8n (`wf-test-blad.json` służy tylko testowi straży).
 - `uslugi/server.js`: udawany program do faktur, kurier i model. `hurtownia/stany.xml`: przykładowy plik hurtowni.
 - `przygotuj.py`: stawianie od zera. `test-*.py`: testy. `sklep.py`: wspólne adresy i funkcje pomocnicze.
+- `katalog.py`: kategorie, opisy i zdjęcia produktów (`obrazy/`); z opcją `--webhooki` każe też sklepowi zawiadamiać witrynę. `sklep-webhooki.php`: pozwala WordPressowi w Dockerze połączyć się z witryną na tym samym komputerze.
+- `witryna/`: witryna w Next.js. `test-witryna.py`: jej test od końca do końca (wymaga Node.js, więc nie należy do `test-wszystko.py`).
 - `nagranie.py pl|en`: nagrywa film `demo-zamowienie.mp4` albo `demo-order.mp4` (wymaga Playwrighta, przeglądarki Edge i ffmpeg).
 
 Po zmianie pliku przepływu wgraj go ponownie (Git Bash):

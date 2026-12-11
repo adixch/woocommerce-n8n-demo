@@ -24,6 +24,10 @@ Description, diagram and a half-minute recording: https://adrianch.pl/en/integra
 
 Workflow names, code comments and test output are in Polish. The [Polish README](README.pl.md) describes each workflow in more detail.
 
+## Headless storefront (folder `witryna`)
+
+A product catalogue in Next.js that reads the same store through the WooCommerce Store API. Pages are prebuilt; when a product changes, a signed WooCommerce webhook refreshes them without a rebuild. Details and setup: [witryna/README.md](witryna/README.md).
+
 ## How it avoids duplicates
 
 The workflows keep no database of their own. All state lives in order meta fields (`_faktura_nr`, `_przesylka_nr`, `_ksef_nr`, `_korekta_nr`, `_alarm`), and every run asks what a given order is still missing. A run can be repeated, interrupted or paused for a day and it will only do what is left.
@@ -41,7 +45,7 @@ Alerts are sent once, not on every retry. An order can get two alerts only when 
 
 Requirements: Docker with Compose and Python 3.9 or newer (standard library only).
 
-    python przygotuj.py        # installs WordPress and WooCommerce, creates products and n8n credentials, imports and publishes the workflows
+    python przygotuj.py        # installs WordPress and WooCommerce, creates products with pictures and n8n credentials, imports and publishes the workflows
     python test-wszystko.py    # seven test files, 25 cases, about 5 minutes
 
 - Store: http://localhost:8088 (admin user `demo`, password `demo-lokalne`; local test values)
@@ -76,6 +80,8 @@ If an invoice was created but its number failed to save on the order, the next r
 - `wf-*.json`: the workflows (`wf-test-blad.json` is used only by the watchdog test).
 - `uslugi/server.js`: mock invoicing, courier and language-model API. `hurtownia/stany.xml`: sample wholesaler file.
 - `przygotuj.py`: setup from empty volumes. `test-*.py`: tests. `sklep.py`: shared addresses and helpers.
+- `katalog.py`: product categories, descriptions and pictures (`obrazy/`); with `--webhooki` it also makes the store notify the storefront. `sklep-webhooki.php`: lets WordPress in Docker reach a storefront on the same machine.
+- `witryna/`: the Next.js storefront. `test-witryna.py`: its end-to-end test (needs Node.js, so it is not part of `test-wszystko.py`).
 - `nagranie.py`: records the demo video (needs Playwright, Microsoft Edge and ffmpeg).
 - `mcp/`: a read-only MCP server with one tool, `zamowienia_klienta(email)`, so an assistant can look up a customer's orders. Setup and test: see the Polish README.
 
